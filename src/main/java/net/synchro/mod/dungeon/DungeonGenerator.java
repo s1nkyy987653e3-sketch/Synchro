@@ -93,9 +93,15 @@ public final class DungeonGenerator {
             for (int x=origin.getX() >> 4; x <= (origin.getX()+LENGTH-1) >> 4; x++)
                 for (int z=origin.getZ() >> 4; z <= (origin.getZ()+WIDTH-1) >> 4; z++) {
                     ChunkPos chunk=new ChunkPos(x,z);
-                    world.getChunkManager().addTicket(TICKET,chunk,2,origin.asLong());
                     tickets.add(chunk);
+                    world.getChunkManager().addTicket(TICKET,chunk,2,origin.asLong());
+                    simulation().synchro$add(TICKET,chunk,31,origin.asLong());
                 }
+        }
+        private net.synchro.mod.mixin.SimulationDistanceAccessor simulation() {
+            var chunkManager=(net.synchro.mod.mixin.ServerChunkManagerAccessor)world.getChunkManager();
+            var tickets=(net.synchro.mod.mixin.ChunkTicketManagerAccessor)chunkManager.synchro$getTicketManager();
+            return (net.synchro.mod.mixin.SimulationDistanceAccessor)tickets.synchro$getSimulationTracker();
         }
         public void resetPlate() {
             BlockPos p=plate(); BlockState state=world.getBlockState(p);
@@ -118,7 +124,10 @@ public final class DungeonGenerator {
                     world.setBlockState(entry.getKey(), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
             }
             placed.clear();
-            for (ChunkPos chunk:tickets) world.getChunkManager().removeTicket(TICKET,chunk,2,origin.asLong());
+            for (ChunkPos chunk:tickets) {
+                simulation().synchro$remove(TICKET,chunk,31,origin.asLong());
+                world.getChunkManager().removeTicket(TICKET,chunk,2,origin.asLong());
+            }
             tickets.clear();
         }
     }

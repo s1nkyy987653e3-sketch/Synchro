@@ -9,6 +9,7 @@
     "EntityTrackerEntryMixin",
     "ServerChunkManagerAccessor",
     "ChunkTicketManagerAccessor",
+    "SimulationDistanceAccessor",
     "ServerChunkLoadingManagerAccessor",
     "ServerEntityTrackerAccessor"
   ],
