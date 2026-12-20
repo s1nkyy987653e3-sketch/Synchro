@@ -57,6 +57,8 @@ public final class DungeonService {
         private boolean entryCommitted;
         private int pendingTicks;
         private WarpTarget pendingWarp;
+        private boolean pendingActiveWarp;
+        public net.synchro.mod.dungeon.trial.TrapArena trapArena;
         private ChunkPos sourceTicket;
         private Vec3d oldDummyPosition;
         public DungeonStage checkpoint=DungeonStage.ROOM_ONE;
@@ -207,6 +209,13 @@ public final class DungeonService {
             player.sendMessage(Text.literal("Не удалось подготовить выбранную комнату за 20 секунд; переход отменён, участники остались на месте."),false);
             abortStart(run); return;
         }
+        try {
+            if (target==WarpTarget.ROOM_THREE) ensureTrapArena(run);
+        } catch (RuntimeException failure) {
+            LOGGER.error("Cannot prepare trap arena at {}",run.structure.origin,failure);
+            player.sendMessage(Text.literal("Переход отменён: "+failure.getMessage()),false);
+            abortStart(run); return;
+        }
         if (!roomReady(run.structure,target)) return;
         try {
             LivingEntity partner=run.originalPartner;
@@ -223,6 +232,7 @@ public final class DungeonService {
             WarpSetup setup=prepareWarp(run,target);
             // Finish block and boss preparation before sending either player a teleport.
             run.structure.applyWarp(setup.plan());
+            if (target==WarpTarget.ROOM_THREE) run.trapArena.start();
             run.checkpoint=target.checkpoint();
             if (target==WarpTarget.BOSS) {
                 run.boss=net.synchro.mod.boss.BossEncounter.start(run);
@@ -253,9 +263,9 @@ public final class DungeonService {
     }
     private static boolean roomReady(DungeonGenerator.Structure s,WarpTarget target) { return firstUnreadyChunk(s,target)==null; }
     private static ChunkPos firstUnreadyChunk(DungeonGenerator.Structure s,WarpTarget target) {
-        int minX=target.minX(), maxX=target.maxX(), maxZ=target.maxZ();
+        int minX=target.minX(), maxX=target.maxX(), minZ=target.minZ(), maxZ=target.maxZ();
         for (int x=(s.origin.getX()+minX)>>4; x<=(s.origin.getX()+maxX)>>4; x++)
-            for (int z=s.origin.getZ()>>4; z<=(s.origin.getZ()+maxZ)>>4; z++) {
+            for (int z=(s.origin.getZ()+minZ)>>4; z<=(s.origin.getZ()+maxZ)>>4; z++) {
                 ChunkPos chunk=new ChunkPos(x,z);
                 if (!s.world.getChunkManager().isTickingFutureReady(chunk.toLong())
                         || !s.world.shouldTickEntity(new BlockPos(chunk.getStartX(),s.origin.getY(),chunk.getStartZ()))) {
@@ -267,6 +277,7 @@ public final class DungeonService {
     private static void abortStart(Run run) {
         RUNS.values().removeIf(value -> value==run);
         if (run.boss!=null) { run.boss.close(); run.boss=null; }
+        if (run.trapArena!=null) { run.trapArena.close(); run.trapArena=null; }
         if (run.oldDummyPosition!=null && run.originalPartner instanceof SynchroDummyEntity dummy
                 && !dummy.isRemoved() && dummy.isAlive() && dummy.getWorld()==run.structure.world) {
             Vec3d p=run.oldDummyPosition;
@@ -338,6 +349,7 @@ public final class DungeonService {
         teleport(run.session.first(),run.checkpoint.recoveryFirst(s));
         teleport(run.session.second(),run.checkpoint.recoverySecond(s));
         if (run.checkpoint==DungeonStage.BOSS && run.boss!=null) run.boss.reset();
+        if (run.checkpoint==DungeonStage.ROOM_THREE && run.trapArena!=null) run.trapArena.start();
         if (run.checkpoint==DungeonStage.ROOM_ONE) s.resetLever();
         if (run.checkpoint==DungeonStage.ROOM_TWO) s.resetPlate();
     }
@@ -366,6 +378,7 @@ public final class DungeonService {
         for (Run run : new java.util.HashSet<>(RUNS.values())) {
             if (run.structure.world.getServer()!=server) continue;
             if (run.pendingDummy) { finishDummyStart(run); continue; }
+            if (run.pendingActiveWarp) { finishActiveWarp(run); continue; }
             LivingEntity first=run.session.first(), second=run.session.second();
             if (!first.isAlive() || !second.isAlive() || first.isRemoved() || second.isRemoved()
                     || first.getWorld()!=run.structure.world || second.getWorld()!=run.structure.world
@@ -386,6 +399,18 @@ public final class DungeonService {
                 }
             }
             if (run.boss!=null) run.boss.tick();
+            if (run.checkpoint==DungeonStage.ROOM_THREE && run.trapArena!=null) {
+                try {
+                    run.trapArena.tick();
+                    if (run.trapArena.atExit(run.initiator)) {
+                        run.trapArena.stop(); run.checkpoint=DungeonStage.ROOM_TWO_COMPLETE;
+                        teleport(first,run.checkpoint.recoveryFirst(s)); teleport(second,run.checkpoint.recoverySecond(s));
+                        run.initiator.sendMessage(Text.literal("Арена ловушек пройдена. Возвращение к переходу перед боссом."),false);
+                    }
+                } catch (RuntimeException failure) {
+                    LOGGER.error("Trap arena failed",failure); abortEncounter(run); continue;
+                }
+            }
             var plate=s.world.getBlockState(s.plate());
             // Require a participant physically on the plate; remote magnet activation cannot skip the puzzle.
             if (run.checkpoint==DungeonStage.ROOM_TWO && plate.isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE)
@@ -418,14 +443,49 @@ public final class DungeonService {
         Run run=find(player);
         if (run==null) { start(player,true); run=find(player); }
         if (run==null) throw new IllegalStateException("Не удалось создать испытание.");
-        if (run.pendingDummy) {
+        if (run.pendingDummy || run.pendingActiveWarp) {
             // One run, one pending destination. Repeated requests replace the destination.
             run.pendingWarp=target;
+            if (run.pendingActiveWarp) run.pendingTicks=0;
             return false;
         }
         if (run.session==null) throw new IllegalStateException("Связь участников не готова.");
+        if (target==WarpTarget.ROOM_THREE) {
+            ensureTrapArena(run);
+            run.pendingActiveWarp=true; run.pendingWarp=target; run.pendingTicks=0;
+            return false;
+        }
         warpReady(run,target);
         return true;
+    }
+    private static void ensureTrapArena(Run run) {
+        if (run.trapArena==null) run.trapArena=net.synchro.mod.dungeon.trial.TrapArena.create(run);
+    }
+    private static void finishActiveWarp(Run run) {
+        WarpTarget target=run.pendingWarp;
+        if (target==null) { run.pendingActiveWarp=false; return; }
+        if (!run.initiator.isAlive() || run.initiator.isRemoved() || run.initiator.getWorld()!=run.structure.world
+                || run.session==null || SessionManager.find(run.initiator.getUuid())!=run.session) {
+            run.pendingActiveWarp=false; run.pendingWarp=null; leave(run); return;
+        }
+        try {
+            if (target==WarpTarget.ROOM_THREE) ensureTrapArena(run);
+            if (!roomReady(run.structure,target)) {
+                if (++run.pendingTicks<=400) return;
+                throw new IllegalStateException("Чанк комнаты не подготовлен: "+firstUnreadyChunk(run.structure,target));
+            }
+            warpReady(run,target);
+            run.initiator.sendMessage(Text.literal("Участники перемещены к испытанию."),false);
+        } catch (RuntimeException failure) {
+            LOGGER.error("Active warp {} failed",target,failure);
+            run.initiator.sendMessage(Text.literal("Переход отменён: "+failure.getMessage()),false);
+        }
+        run.pendingActiveWarp=false; run.pendingWarp=null;
+    }
+    public static boolean activateTrap(ServerPlayerEntity player,boolean magnet) {
+        Run run=find(player);
+        return run!=null && !run.pendingDummy && !run.pendingActiveWarp
+                && run.checkpoint==DungeonStage.ROOM_THREE && run.trapArena!=null && run.trapArena.activate(player,magnet);
     }
     private record WarpSetup(Vec3d first, Vec3d second, DungeonGenerator.Structure.WarpPlan plan) { }
     private static WarpSetup prepareWarp(Run run, WarpTarget target) {
@@ -460,6 +520,8 @@ public final class DungeonService {
     private static void warpReady(Run run, WarpTarget target) {
         WarpSetup setup=prepareWarp(run,target);
         LivingEntity a=run.session.first(), b=run.session.second(); var s=run.structure;
+        if (target==WarpTarget.ROOM_THREE) { ensureTrapArena(run); run.trapArena.start(); }
+        else if (run.trapArena!=null) run.trapArena.stop();
         CarryService.releaseSession(run.session);
         teleport(a,setup.first()); teleport(b,setup.second());
         if (run.boss!=null) { run.boss.close(); run.boss=null; }
@@ -494,6 +556,7 @@ public final class DungeonService {
         }
         RUNS.remove(run.session.first().getUuid()); RUNS.remove(run.session.second().getUuid());
         if (run.boss!=null) run.boss.close();
+        if (run.trapArena!=null) { run.trapArena.close(); run.trapArena=null; }
         CarryService.releaseSession(run.session);
         for (LivingEntity e : new LivingEntity[]{run.session.first(),run.session.second()}) {
             if (e instanceof ServerPlayerEntity p && p.isAlive() && !p.isRemoved()) {

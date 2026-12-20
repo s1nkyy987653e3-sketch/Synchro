@@ -935,4 +935,55 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 300, batchId = "trap_arena_solo")
+    public void warpThreeWavesResetExitAndCleanup(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld();
+        var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        var original=player.getPos(); var world=c.getWorld();
+        var commands=player.getServer().getCommandManager(); var source=player.getCommandSource().withLevel(2).withSilent();
+        commands.executeWithPrefix(source,"synchro dungeon warp 3");
+        var run=DungeonService.find(player);
+        c.assertTrue(run!=null && player.getPos().equals(original),"warp moved player before preparation");
+        c.runAtTick(140, () -> {
+            var arena=run.trapArena; var dummy=run.session==null?null:run.session.second();
+            c.assertTrue(arena!=null && dummy!=null && run.checkpoint==DungeonStage.ROOM_THREE
+                    && arena.wave()==1 && arena.enemies().stream().filter(e -> e.isAlive()).count()==2,
+                    "solo arena or first wave missing");
+            c.assertTrue(player.getPos().squaredDistanceTo(run.checkpoint.recoveryFirst(run.structure))<.001
+                    && dummy.getPos().squaredDistanceTo(run.checkpoint.recoverySecond(run.structure))<.001,
+                    "arena checkpoint positions incorrect");
+            var old=arena.enemies();
+            commands.executeWithPrefix(source,"synchro dungeon warp 3");
+            c.runAtTick(160, () -> {
+                c.assertTrue(run.trapArena==arena && old.stream().allMatch(e -> e.isRemoved())
+                        && arena.wave()==1 && arena.enemies().stream().filter(e -> e.isAlive()).count()==2
+                        && run.session.second()==dummy,"repeat warp leaked enemies, arena or dummy");
+                var beforeReset=arena.enemies();
+                DungeonService.recover(run);
+                c.assertTrue(beforeReset.stream().allMatch(e -> e.isRemoved()) && arena.wave()==1
+                        && arena.enemies().stream().filter(e -> e.isAlive()).count()==2,"checkpoint reset did not restart wave safely");
+                for (var enemy:arena.enemies()) if (enemy.isAlive()) enemy.damage(world.getDamageSources().playerAttack(player),100);
+            });
+            c.runAtTick(170, () -> {
+                c.assertTrue(arena.wave()==2 && arena.enemies().stream().filter(e -> e.isAlive()).count()==3,"second wave missing");
+                for (var enemy:arena.enemies()) if (enemy.isAlive()) enemy.damage(world.getDamageSources().playerAttack(player),100);
+            });
+            c.runAtTick(180, () -> {
+                c.assertTrue(arena.complete(),"arena did not complete after finite waves");
+                var exit=arena.point(8.5,1,14.5);
+                player.teleport(world,exit.x,exit.y,exit.z,0,0);
+                DungeonService.tick(player.getServer());
+                c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO_COMPLETE && run.session.second()==dummy,
+                        "arena exit did not return the linked pair");
+                var arenaFloor=arena.pos(2,0,2); var mobs=arena.enemies();
+                DungeonService.leave(player);
+                c.assertTrue(world.getBlockState(arenaFloor).isAir() && mobs.stream().allMatch(e -> e.isRemoved())
+                        && DungeonService.find(player)==null && player.getPos().squaredDistanceTo(original)<.001,
+                        "arena leave leaked blocks, enemies, run, or return");
+                c.complete();
+            });
+        });
+    }
+
 }

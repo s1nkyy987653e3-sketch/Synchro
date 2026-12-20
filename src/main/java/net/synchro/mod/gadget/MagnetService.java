@@ -37,6 +37,7 @@ public final class MagnetService {
         long now = player.getServerWorld().getTime();
         Long previous = LAST_SWITCH.get(player.getUuid());
         if (previous != null && now - previous < 6) return;
+        if (net.synchro.mod.dungeon.DungeonService.activateTrap(player,true)) return;
         GadgetRaycast.Ray ray = GadgetRaycast.castMagnet(player, RANGE, RaycastContext.ShapeType.OUTLINE);
         if (ray == null || ray.blockHit().getType() != HitResult.Type.BLOCK) return;
         LivingEntity partner = partner(player);
