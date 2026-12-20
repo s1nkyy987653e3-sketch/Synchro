@@ -27,6 +27,7 @@ public final class BossEncounter {
     public final DungeonService.Run run;
     public final TwoFacedBossEntity boss;
     private BossCombatCycle cycle=new BossCombatCycle();
+    private BossVisuals visuals;
     private long dummyThrowUntil;
     private final ServerBossBar bar=new ServerBossBar(Text.literal("Двуликий — ядро 3/3"),BossBar.Color.PURPLE,BossBar.Style.NOTCHED_6);
     private boolean won;
@@ -42,6 +43,12 @@ public final class BossEncounter {
         entity.setCustomName(Text.literal("Двуликий"));
         if (!s.world.spawnEntity(entity)) return null;
         BossEncounter fight=new BossEncounter(run,entity);
+        try { fight.visuals=BossVisuals.spawn(s.world,entity); }
+        catch (RuntimeException failure) {
+            org.slf4j.LoggerFactory.getLogger("synchro").error("Cannot create boss displays",failure);
+            entity.discard(); return null;
+        }
+        if (fight.visuals==null) { entity.discard(); return null; }
         ACTIVE.put(entity.getUuid(),fight);
         fight.bar.addPlayer(run.session.first());
         if (run.session.second() instanceof ServerPlayerEntity second) fight.bar.addPlayer(second);
@@ -53,7 +60,11 @@ public final class BossEncounter {
         if (run==null || run.boss==null || run.boss.won || !player.isAlive() || player.isSpectator()) return false;
         BossEncounter fight=run.boss;
         var ray=GadgetRaycast.castMagnet(player,MagnetService.RANGE,RaycastContext.ShapeType.COLLIDER);
-        if (!GadgetRaycast.hitsBeforeBlock(ray,fight.boss) || !fight.front(player.getPos())) return false;
+        if (ray==null || !fight.front(player.getPos())) return false;
+        var shieldHit=fight.visuals.shieldBounds().raycast(ray.start(),ray.end());
+        boolean hitsShield=shieldHit.isPresent() && (ray.blockHit().getType()==net.minecraft.util.hit.HitResult.Type.MISS
+                || ray.start().squaredDistanceTo(shieldHit.get())<ray.start().squaredDistanceTo(ray.blockHit().getPos()));
+        if (!hitsShield && !GadgetRaycast.hitsBeforeBlock(ray,fight.boss)) return false;
         fight.cycle.holdShield(player.getUuid(),player.getServerWorld().getTime());
         player.getServerWorld().spawnParticles(ParticleTypes.ELECTRIC_SPARK,
                 fight.boss.getX(),fight.boss.getY()+1.8,fight.boss.getZ(),2,.15,.15,.15,0);
@@ -92,7 +103,7 @@ public final class BossEncounter {
         w.playSound(null,boss.getBlockPos(),SoundEvents.ENTITY_IRON_GOLEM_DAMAGE,SoundCategory.HOSTILE,1,1.3f);
         w.spawnParticles(ParticleTypes.CRIT,boss.getX(),boss.getY()+1.5,boss.getZ(),30,.5,.8,.5,.1);
         if (cycle.defeated()) {
-            won=true; bar.clearPlayers(); ACTIVE.remove(boss.getUuid());
+            won=true; bar.clearPlayers(); ACTIVE.remove(boss.getUuid()); visuals.close();
             // Send the vanilla living-entity death animation without running loot
             // drops; rewards are delivered separately after the portal returns players.
             boss.setHealth(0);
@@ -102,6 +113,7 @@ public final class BossEncounter {
         }
     }
     public boolean won() { return won; }
+    public BossVisuals visuals() { return visuals; }
     public void tick() {
         var w=run.structure.world; long now=w.getTime();
         if (won) {
@@ -114,6 +126,7 @@ public final class BossEncounter {
         }
         if (boss.isRemoved()) { DungeonService.abortEncounter(run); return; }
         cycle.tick(now);
+        if (!visuals.tick(cycle.holder()!=null || cycle.coreExposed(now))) { DungeonService.abortEncounter(run); return; }
         if (run.session.second() instanceof SynchroDummyEntity dummy && now<=dummyThrowUntil && !dummy.hasVehicle()
                 && dummy.getBoundingBox().intersects(boss.getBoundingBox().expand(.2)) && !front(dummy.getPos())
                 && cycle.strikeCore(run.session.first().getUuid(),now,true)) {
@@ -123,7 +136,7 @@ public final class BossEncounter {
         boss.setVelocity(Vec3d.ZERO);
         if (cycle.coreExposed(now) && now%4==0) {
             Vec3d front=boss.getRotationVec(1);
-            w.spawnParticles(ParticleTypes.END_ROD,boss.getX()-front.x*.8,boss.getY()+1.7,boss.getZ()-front.z*.8,5,.15,.15,.15,.01);
+            w.spawnParticles(ParticleTypes.CRIT,boss.getX()-front.x*1.35,boss.getY()+1.65,boss.getZ()-front.z*1.35,8,.25,.25,.25,.05);
         }
         LivingEntity a=run.session.first(), b=run.session.second();
         LivingEntity target=(targetCounter++/160)%2==0 ? a : b;
@@ -144,5 +157,5 @@ public final class BossEncounter {
     public void reset() {
         if (!won) { cycle=new BossCombatCycle(); dummyThrowUntil=0; bar.setPercent(1); bar.setName(Text.literal("Двуликий — ядро 3/3")); }
     }
-    public void close() { ACTIVE.remove(boss.getUuid()); bar.clearPlayers(); if (!boss.isRemoved()) boss.discard(); }
+    public void close() { ACTIVE.remove(boss.getUuid()); bar.clearPlayers(); if (visuals!=null) visuals.close(); if (!boss.isRemoved()) boss.discard(); }
 }

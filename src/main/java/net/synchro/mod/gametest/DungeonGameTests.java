@@ -499,6 +499,12 @@ public final class DungeonGameTests implements FabricGameTest {
             DungeonService.tick(player.getServer());
             c.assertTrue(run.checkpoint==3 && run.boss!=null,"pair did not start arena fight");
             c.assertTrue(s.world.getBlockState(s.pos(42,1,5)).isOf(Blocks.IRON_BARS),"arena gate not closed");
+            var visuals=run.boss.visuals();
+            c.assertTrue(s.world.getEntity(visuals.shield().getUuid())==visuals.shield()
+                    && s.world.getEntity(visuals.core().getUuid())==visuals.core(),"boss display entities missing");
+            c.assertTrue(((net.synchro.mod.mixin.BlockDisplayEntityAccessor)visuals.shield()).synchro$getBlockState().isOf(Blocks.IRON_BLOCK)
+                    && ((net.synchro.mod.mixin.BlockDisplayEntityAccessor)visuals.core()).synchro$getBlockState().isOf(Blocks.AMETHYST_BLOCK),"boss display block types incorrect");
+            c.assertTrue(!visuals.shield().saveNbt(new net.minecraft.nbt.NbtCompound()) && !visuals.core().saveNbt(new net.minecraft.nbt.NbtCompound()),"temporary visuals would persist in world saves");
         });
         for (int cycle=0;cycle<3;cycle++) {
             final int which=cycle;
@@ -524,9 +530,17 @@ public final class DungeonGameTests implements FabricGameTest {
                 }
             });
         }
+        c.runAtTick(100, () -> {
+            var visuals=run.boss.visuals();
+            c.assertTrue(Math.abs(visuals.shieldBounds().minZ-(run.boss.boss.getZ()+1.6))<.01,"shield did not shift 2.5 blocks");
+            var nbt=visuals.core().writeNbt(new net.minecraft.nbt.NbtCompound());
+            float scale=nbt.getCompound("transformation").getList("scale",net.minecraft.nbt.NbtElement.FLOAT_TYPE).getFloat(0);
+            c.assertTrue(Math.abs(scale-1.3f)<.001,"open core scale incorrect: "+scale);
+        });
         c.runAtTick(170, () -> {
             var s=run.structure;
             c.assertTrue(run.boss.won(),"three core hits did not win");
+            c.assertTrue(run.boss.visuals().shield().isRemoved() && run.boss.visuals().core().isRemoved(),"victory left boss displays behind");
             player.teleport(s.world,s.origin.getX()+51.5,s.origin.getY()+1,s.origin.getZ()+8.5,0,0);
             DungeonService.tick(player.getServer());
             c.assertTrue(DungeonService.find(player)==null && SessionManager.find(player.getUuid())==null,"portal did not end run");
