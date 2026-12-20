@@ -19,7 +19,7 @@ import net.minecraft.util.math.Vec3d;
 public final class DungeonGenerator {
     public static final int LENGTH = 43, WIDTH = 11, HEIGHT = 12;
     private static final BlockState WALL = Blocks.POLISHED_DEEPSLATE.getDefaultState();
-    private static final ChunkTicketType<Long> TICKET = ChunkTicketType.create("synchro_dungeon", Comparator.naturalOrder());
+    private static final ChunkTicketType<Long> TICKET = ChunkTicketType.create("synchro_dungeon", Comparator.<Long>naturalOrder());
     private static final BlockState FLOOR = Blocks.STONE_BRICKS.getDefaultState();
     private DungeonGenerator() {}
 
