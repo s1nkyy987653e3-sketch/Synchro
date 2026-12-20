@@ -8,7 +8,6 @@ import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
-import net.minecraft.entity.EntityType;
 import net.minecraft.entity.mob.ZombieEntity;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -112,7 +111,7 @@ public final class TrapArena {
         }
         try {
             for (int i=0;i<wave+1;i++) {
-                ZombieEntity enemy=EntityType.ZOMBIE.create(world);
+                ZombieEntity enemy=net.synchro.mod.entity.SynchroEntities.TRAP_GUARD.create(world);
                 if (enemy==null) throw new IllegalStateException("Не удалось создать врага арены.");
                 Vec3d p=point(3.5+i*4,1,12.5);
                 enemy.refreshPositionAndAngles(p.x,p.y,p.z,180,0);
