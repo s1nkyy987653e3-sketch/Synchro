@@ -2,6 +2,11 @@ package net.synchro.mod.dungeon;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Comparator;
+import net.minecraft.server.world.ChunkTicketType;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
@@ -14,6 +19,7 @@ import net.minecraft.util.math.Vec3d;
 public final class DungeonGenerator {
     public static final int LENGTH = 43, WIDTH = 11, HEIGHT = 12;
     private static final BlockState WALL = Blocks.POLISHED_DEEPSLATE.getDefaultState();
+    private static final ChunkTicketType<Long> TICKET = ChunkTicketType.create("synchro_dungeon", Comparator.naturalOrder());
     private static final BlockState FLOOR = Blocks.STONE_BRICKS.getDefaultState();
     private DungeonGenerator() {}
 
@@ -21,6 +27,7 @@ public final class DungeonGenerator {
         public final ServerWorld world;
         public final BlockPos origin;
         private final Map<BlockPos, BlockState> placed = new LinkedHashMap<>();
+        private final List<ChunkPos> tickets = new ArrayList<>();
         Structure(ServerWorld world, BlockPos origin) { this.world = world; this.origin = origin.toImmutable(); }
         public BlockPos pos(int x, int y, int z) { return origin.add(x, y, z); }
         public Vec3d point(double x, double y, double z) { return new Vec3d(origin.getX()+x, origin.getY()+y, origin.getZ()+z); }
@@ -64,6 +71,14 @@ public final class DungeonGenerator {
             if (state.isOf(Blocks.LEVER) && state.get(net.minecraft.block.LeverBlock.POWERED))
                 put(p, state.with(net.minecraft.block.LeverBlock.POWERED,false));
         }
+        private void loadChunks() {
+            for (int x=origin.getX() >> 4; x <= (origin.getX()+LENGTH-1) >> 4; x++)
+                for (int z=origin.getZ() >> 4; z <= (origin.getZ()+WIDTH-1) >> 4; z++) {
+                    ChunkPos chunk=new ChunkPos(x,z);
+                    world.getChunkManager().addTicket(TICKET,chunk,2,origin.asLong());
+                    tickets.add(chunk);
+                }
+        }
         public void cleanup() {
             for (var entry : new LinkedHashMap<>(placed).entrySet()) {
                 BlockState current=world.getBlockState(entry.getKey());
@@ -72,6 +87,8 @@ public final class DungeonGenerator {
                     world.setBlockState(entry.getKey(), Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
             }
             placed.clear();
+            for (ChunkPos chunk:tickets) world.getChunkManager().removeTicket(TICKET,chunk,2,origin.asLong());
+            tickets.clear();
         }
     }
 
@@ -110,6 +127,7 @@ public final class DungeonGenerator {
             // Launch podium and its stairs.
             for (int x=17;x<=21;x++) for (int z=4;z<=6;z++) for (int y=1;y<=Math.min(4,x-16);y++) s.place(x,y,z,FLOOR);
             s.place(36,1,5,Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE.getDefaultState());
+            s.loadChunks();
             return s;
         } catch (RuntimeException e) { s.cleanup(); throw e; }
     }

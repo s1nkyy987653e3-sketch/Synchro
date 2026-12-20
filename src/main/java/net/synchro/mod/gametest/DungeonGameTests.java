@@ -66,6 +66,7 @@ public final class DungeonGameTests implements FabricGameTest {
         DungeonService.tick(player.getServer());
         c.assertTrue(player.getX()==s.origin.getX()+16.5 && run.checkpoint==1,"checkpoint one recovery failed");
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost during checkpoint one recovery");
+        c.runAtTick(30, () -> {
         dummy.setPosition(Vec3d.ofBottomCenter(s.plate()));
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost moving dummy to plate");
         var plate=s.world.getBlockState(s.plate());
@@ -79,5 +80,6 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(dummy.isRemoved() && DungeonService.find(player)==null,"leave leaked dummy or run");
         c.assertTrue(s.world.getBlockState(generated).isAir(),"leave did not clean generated blocks");
         c.complete();
+        });
     }
 }
