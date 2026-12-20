@@ -45,10 +45,12 @@ public final class RaftTrial {
     private int raftX=4;
     private boolean active,firstGate,secondGate,complete;
     private long lastMove;
+    private String waiting="not started";
     private RaftTrial(DungeonService.Run run) { this.run=run; world=run.structure.world; origin=run.structure.origin.add(0,0,48); }
     public BlockPos pos(int x,int y,int z) { return origin.add(x,y,z); }
     public Vec3d point(double x,double y,double z) { return Vec3d.of(origin).add(x,y,z); }
     public int raftX() { return raftX; }
+    public String waiting() { return waiting; }
     public boolean complete() { return complete; }
     public boolean gateOpen(boolean magnet) { return magnet?firstGate:secondGate; }
     private SimulationDistanceAccessor simulation() {
@@ -157,19 +159,23 @@ public final class RaftTrial {
     public void tick() {
         if (!active || complete || world.getTime()-lastMove<6) return;
         if (raftX==10 && !firstGate || raftX==20 && !secondGate) return;
-        if (!aboard(run.session.first()) || !aboard(run.session.second())) return;
+        if (!aboard(run.session.first()) || !aboard(run.session.second())) {
+            waiting="participants not aboard: "+run.session.first().getPos()+" / "+run.session.second().getPos(); return;
+        }
         for (int x=raftX;x<raftX+4;x++) for (int z=4;z<=7;z++)
             if (!owned(pos(x,0,z),DECK)) throw new IllegalStateException("Палуба изменена: "+pos(x,0,z));
         for (int z=4;z<=7;z++) {
             BlockPos p=pos(raftX+4,0,z);
-            if (!world.getBlockState(p).isAir() || !world.getOtherEntities(null,new Box(p).stretch(0,3,0),e -> e!=run.session.first() && e!=run.session.second()).isEmpty()) return;
+            if (!world.getBlockState(p).isAir() || !world.getOtherEntities(null,new Box(p).stretch(0,3,0),e -> e!=run.session.first() && e!=run.session.second()).isEmpty()) {
+                waiting="leading edge blocked at "+p+": "+world.getBlockState(p); return;
+            }
         }
         for (LivingEntity e:new LivingEntity[]{run.session.first(),run.session.second()})
-            if (!world.isSpaceEmpty(e,e.getBoundingBox().offset(1,0,0))) return;
+            if (!world.isSpaceEmpty(e,e.getBoundingBox().offset(1,0,0))) { waiting="participant collision: "+e.getPos(); return; }
         for (int z=4;z<=7;z++) place(raftX+4,0,z,DECK);
         shift(run.session.first()); shift(run.session.second());
         for (int z=4;z<=7;z++) put(pos(raftX,0,z),Blocks.AIR.getDefaultState());
-        raftX++; lastMove=world.getTime();
+        raftX++; lastMove=world.getTime(); waiting="moving";
         if (raftX==10) run.initiator.sendMessage(Text.literal("Плот остановлен: наведите магнит на железный блок справа."),true);
         if (raftX==20) run.initiator.sendMessage(Text.literal("Плот остановлен: наведите крюк на золотой блок справа."),true);
         if (raftX==31) {
