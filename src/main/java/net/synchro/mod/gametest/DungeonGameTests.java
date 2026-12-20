@@ -58,6 +58,8 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(dummy.getY()==s.origin.getY()+1 && dummy.fallDistance==0,"failed checkpoint zero recovery");
         c.assertTrue(run.session.health().current()==health,"recovery changed health");
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost during first recovery");
+        dummy.damage(c.getWorld().getDamageSources().lava(),100);
+        c.assertTrue(dummy.isAlive() && run.session.health().current()==health, "lava bypassed recovery or damaged shared health");
         c.runAtTick(30, () -> {
         player.setPosition(s.point(8.5,5,6.5));
         player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES, Vec3d.ofBottomCenter(s.lever()).add(0,0.15,0));
@@ -124,6 +126,30 @@ public final class DungeonGameTests implements FabricGameTest {
             DungeonService.leave(player);
             c.complete();
         });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 160)
+    public void twoPlayersReceiveRolesAndReturnToTheirOwnPositions(TestContext c) {
+        ServerPlayerEntity a=c.createMockCreativeServerPlayerInWorld();
+        ServerPlayerEntity b=c.createMockCreativeServerPlayerInWorld();
+        BlockPos p=c.getAbsolutePos(new BlockPos(2,2,2));
+        a.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        b.refreshPositionAndAngles(p.getX()+2.5,p.getY(),p.getZ()+.5,0,0);
+        Vec3d beforeA=a.getPos(), beforeB=b.getPos();
+        var link=SessionManager.link(a,b);
+        net.synchro.mod.soul.SoulLinkService.initialize(link);
+        DungeonService.start(b); // The initiator may be the session's second player.
+        var run=DungeonService.find(b);
+        c.assertTrue(run!=null && DungeonService.find(a)==run,"players did not join same dungeon");
+        c.assertTrue(b.getInventory().contains(new net.minecraft.item.ItemStack(net.synchro.mod.item.SynchroItems.MAGNET)),"initiator did not receive magnet");
+        c.assertTrue(a.getInventory().contains(new net.minecraft.item.ItemStack(net.synchro.mod.item.SynchroItems.GRAPPLE)),"partner did not receive grapple");
+        a.setPosition(run.structure.point(30,-4,5));
+        DungeonService.tick(a.getServer());
+        c.assertTrue(a.getY()==run.structure.origin.getY()+1 && b.getY()==run.structure.origin.getY()+1,"fall did not recover both players");
+        DungeonService.leave(b);
+        c.assertTrue(a.getPos().squaredDistanceTo(beforeA)<.001 && b.getPos().squaredDistanceTo(beforeB)<.001,"players not returned to their own positions");
+        c.assertTrue(SessionManager.find(a.getUuid())==null && SessionManager.find(b.getUuid())==null,"leave did not clear link");
+        c.complete();
     }
 
 }
