@@ -95,8 +95,11 @@ public final class DungeonGenerator {
             for (var entry : new LinkedHashMap<>(placed).entrySet()) {
                 BlockState current=world.getBlockState(entry.getKey());
                 if (current.equals(entry.getValue()) || current.isOf(Blocks.LEVER) && entry.getValue().isOf(Blocks.LEVER)
+                        || current.isOf(Blocks.IRON_BARS) && entry.getValue().isOf(Blocks.IRON_BARS)
                         || current.isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE) && entry.getValue().isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE))
-                    world.setBlockState(entry.getKey(), Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+                    // The whole temple is removed together. Avoid neighbor updates which
+                    // otherwise detach generated levers/carpets as dropped item entities.
+                    world.setBlockState(entry.getKey(), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
             }
             placed.clear();
             for (ChunkPos chunk:tickets) world.getChunkManager().removeTicket(TICKET,chunk,2,origin.asLong());

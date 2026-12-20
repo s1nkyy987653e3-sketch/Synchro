@@ -81,6 +81,12 @@ public final class DungeonGameTests implements FabricGameTest {
         s.cleanup();
         c.assertTrue(w.getBlockState(changed).isOf(Blocks.DIAMOND_BLOCK),"cleanup removed player modification");
         c.assertTrue(w.getBlockState(s.pos(3,0,2)).isAir(),"cleanup left generated block");
+        for (int x=0;x<DungeonGenerator.LENGTH;x++) for (int y=-2;y<=DungeonGenerator.HEIGHT;y++) for (int z=0;z<DungeonGenerator.WIDTH;z++) {
+            BlockPos q=s.pos(x,y,z);
+            if (!q.equals(changed)) c.assertTrue(w.getBlockState(q).isAir(),"cleanup left a generated block: "+q+" "+w.getBlockState(q));
+        }
+        var volume=new net.minecraft.util.math.Box(Vec3d.of(s.pos(0,-2,0)),Vec3d.of(s.pos(DungeonGenerator.LENGTH,DungeonGenerator.HEIGHT+1,DungeonGenerator.WIDTH)));
+        c.assertTrue(w.getOtherEntities(null,volume).isEmpty(),"cleanup generated dropped items or left entities");
         w.setBlockState(changed,Blocks.AIR.getDefaultState());
         c.complete();
     }
