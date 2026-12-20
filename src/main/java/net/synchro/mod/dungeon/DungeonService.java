@@ -138,6 +138,7 @@ public final class DungeonService {
         teleport(run.session.first(),s.point(x,1,run.checkpoint==1?2.5:4.5));
         teleport(run.session.second(),s.point(x,1,run.checkpoint==1?8.5:6.5));
         if (run.checkpoint==0) s.resetLever();
+        if (run.checkpoint==1) s.resetPlate();
     }
     public static boolean allowDamage(LivingEntity entity, DamageSource source, float amount) {
         Run run=find(entity);

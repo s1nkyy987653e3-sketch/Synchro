@@ -79,6 +79,12 @@ public final class DungeonGenerator {
                     tickets.add(chunk);
                 }
         }
+        public void resetPlate() {
+            BlockPos p=plate(); BlockState state=world.getBlockState(p);
+            if (state.isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE)
+                    && state.get(net.minecraft.block.WeightedPressurePlateBlock.POWER)>0)
+                put(p,state.with(net.minecraft.block.WeightedPressurePlateBlock.POWER,0));
+        }
         public void cleanup() {
             for (var entry : new LinkedHashMap<>(placed).entrySet()) {
                 BlockState current=world.getBlockState(entry.getKey());
@@ -112,17 +118,17 @@ public final class DungeonGenerator {
                 if (x<=25 || x>=34 || z==0 || z==10) s.place(x,0,z,FLOOR);
             }
             // Side walls contain players without filling the pit.
-            for (int x=0;x<LENGTH;x++) for (int y=1;y<=5;y++) { s.place(x,y,0,WALL); s.place(x,y,10,WALL); }
-            for (int z=1;z<10;z++) for (int y=1;y<=5;y++) { s.place(0,y,z,WALL); s.place(42,y,z,WALL); }
+            for (int x=0;x<LENGTH;x++) for (int y=1;y<=10;y++) { s.place(x,y,0,WALL); s.place(x,y,10,WALL); }
+            for (int z=1;z<10;z++) for (int y=1;y<=10;y++) { s.place(0,y,z,WALL); s.place(42,y,z,WALL); }
             // Four-block wall, with an isolated lever behind a barred cage.
             for (int z=1;z<10;z++) for (int y=1;y<=4;y++) s.place(8,y,z,WALL);
-            for (int y=1;y<=5;y++) for (int z=1;z<10;z++) s.place(14,y,z,WALL);
+            for (int y=1;y<=10;y++) for (int z=1;z<10;z++) s.place(14,y,z,WALL);
             s.place(10,4,8,WALL);
             s.place(10,5,8,Blocks.LEVER.getDefaultState().with(net.minecraft.block.WallMountedBlock.FACE, net.minecraft.block.enums.BlockFace.FLOOR));
             for (int x=9;x<=11;x++) for (int z=7;z<=9;z++) for (int y=5;y<=6;y++)
                 if ((x==9 || x==11 || z==7 || z==9 || y==6) && !(x==10 && z==8 && y==5)) s.place(x,y,z,Blocks.IRON_BARS.getDefaultState());
             // A ceiling prevents grappling over the divider rather than through the window.
-            for (int x=15;x<=41;x++) for (int z=1;z<10;z++) s.place(x,11,z,WALL);
+            for (int x=1;x<=41;x++) for (int z=1;z<10;z++) s.place(x,11,z,WALL);
             // Glass divider with a 2x2 window at its upper edge.
             for (int z=1;z<10;z++) for (int y=1;y<=10;y++)
                 if (!(z>=4 && z<=5 && y>=8 && y<=9)) s.place(25,y,z,Blocks.GLASS.getDefaultState());
