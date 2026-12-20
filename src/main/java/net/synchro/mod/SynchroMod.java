@@ -110,6 +110,7 @@ public final class SynchroMod implements ModInitializer {
                                         .then(literal("1").executes(ctx -> dungeonWarp(ctx.getSource(),WarpTarget.ROOM_ONE)))
                                         .then(literal("2").executes(ctx -> dungeonWarp(ctx.getSource(),WarpTarget.ROOM_TWO)))
                                         .then(literal("3").executes(ctx -> dungeonWarp(ctx.getSource(),WarpTarget.ROOM_THREE)))
+                                        .then(literal("4").executes(ctx -> dungeonWarp(ctx.getSource(),WarpTarget.ROOM_FOUR)))
                                         .then(literal("boss").executes(ctx -> dungeonWarp(ctx.getSource(),WarpTarget.BOSS)))))
                         .then(literal("give_gadgets").executes(ctx -> giveGadgets(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("test_dummy").executes(ctx -> createDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))

@@ -59,6 +59,7 @@ public final class DungeonService {
         private WarpTarget pendingWarp;
         private boolean pendingActiveWarp;
         public net.synchro.mod.dungeon.trial.TrapArena trapArena;
+        public net.synchro.mod.dungeon.trial.RaftTrial raftTrial;
         private ChunkPos sourceTicket;
         private Vec3d oldDummyPosition;
         public DungeonStage checkpoint=DungeonStage.ROOM_ONE;
@@ -211,6 +212,7 @@ public final class DungeonService {
         }
         try {
             if (target==WarpTarget.ROOM_THREE) ensureTrapArena(run);
+            if (target==WarpTarget.ROOM_FOUR) ensureRaftTrial(run);
         } catch (RuntimeException failure) {
             LOGGER.error("Cannot prepare trap arena at {}",run.structure.origin,failure);
             player.sendMessage(Text.literal("Переход отменён: "+failure.getMessage()),false);
@@ -229,6 +231,7 @@ public final class DungeonService {
                     || world.getEntity(partner.getUuid())!=partner) {
                 throw new IllegalStateException("Связанный участник недоступен.");
             }
+            if (target==WarpTarget.ROOM_FOUR) run.raftTrial.reset();
             WarpSetup setup=prepareWarp(run,target);
             // Finish block and boss preparation before sending either player a teleport.
             run.structure.applyWarp(setup.plan());
@@ -278,6 +281,7 @@ public final class DungeonService {
         RUNS.values().removeIf(value -> value==run);
         if (run.boss!=null) { run.boss.close(); run.boss=null; }
         if (run.trapArena!=null) { run.trapArena.close(); run.trapArena=null; }
+        if (run.raftTrial!=null) { run.raftTrial.close(); run.raftTrial=null; }
         if (run.oldDummyPosition!=null && run.originalPartner instanceof SynchroDummyEntity dummy
                 && !dummy.isRemoved() && dummy.isAlive() && dummy.getWorld()==run.structure.world) {
             Vec3d p=run.oldDummyPosition;
@@ -346,6 +350,14 @@ public final class DungeonService {
     public static void recover(Run run) {
         CarryService.releaseSession(run.session);
         var s=run.structure;
+        if (run.checkpoint==DungeonStage.ROOM_FOUR && run.raftTrial!=null) {
+            try { run.raftTrial.reset(); }
+            catch (RuntimeException failure) {
+                LOGGER.error("Cannot reset raft safely",failure);
+                run.initiator.sendMessage(Text.literal("Не удалось безопасно сбросить плот; участники возвращены."),false);
+                leave(run); return;
+            }
+        }
         teleport(run.session.first(),run.checkpoint.recoveryFirst(s));
         teleport(run.session.second(),run.checkpoint.recoverySecond(s));
         if (run.checkpoint==DungeonStage.BOSS && run.boss!=null) run.boss.reset();
@@ -399,6 +411,14 @@ public final class DungeonService {
                 }
             }
             if (run.boss!=null) run.boss.tick();
+            if (run.checkpoint==DungeonStage.ROOM_FOUR && run.raftTrial!=null) {
+                try { run.raftTrial.tick(); }
+                catch (RuntimeException failure) {
+                    LOGGER.error("Raft trial failed",failure);
+                    run.initiator.sendMessage(Text.literal("Плот остановлен: "+failure.getMessage()+". Участники возвращены."),false);
+                    leave(run); continue;
+                }
+            }
             if (run.checkpoint==DungeonStage.ROOM_THREE && run.trapArena!=null) {
                 try {
                     run.trapArena.tick();
@@ -451,8 +471,8 @@ public final class DungeonService {
             return false;
         }
         if (run.session==null) throw new IllegalStateException("Связь участников не готова.");
-        if (target==WarpTarget.ROOM_THREE) {
-            ensureTrapArena(run);
+        if (target==WarpTarget.ROOM_THREE || target==WarpTarget.ROOM_FOUR) {
+            if (target==WarpTarget.ROOM_THREE) ensureTrapArena(run); else ensureRaftTrial(run);
             run.pendingActiveWarp=true; run.pendingWarp=target; run.pendingTicks=0;
             return false;
         }
@@ -461,6 +481,9 @@ public final class DungeonService {
     }
     private static void ensureTrapArena(Run run) {
         if (run.trapArena==null) run.trapArena=net.synchro.mod.dungeon.trial.TrapArena.create(run);
+    }
+    private static void ensureRaftTrial(Run run) {
+        if (run.raftTrial==null) run.raftTrial=net.synchro.mod.dungeon.trial.RaftTrial.create(run);
     }
     private static void finishActiveWarp(Run run) {
         WarpTarget target=run.pendingWarp;
@@ -471,6 +494,7 @@ public final class DungeonService {
         }
         try {
             if (target==WarpTarget.ROOM_THREE) ensureTrapArena(run);
+            if (target==WarpTarget.ROOM_FOUR) ensureRaftTrial(run);
             if (!roomReady(run.structure,target)) {
                 if (++run.pendingTicks<=400) return;
                 throw new IllegalStateException("Чанк комнаты не подготовлен: "+firstUnreadyChunk(run.structure,target));
@@ -487,6 +511,11 @@ public final class DungeonService {
         Run run=find(player);
         return run!=null && !run.pendingDummy && !run.pendingActiveWarp
                 && run.checkpoint==DungeonStage.ROOM_THREE && run.trapArena!=null && run.trapArena.activate(player,magnet);
+    }
+    public static boolean activateRaftSwitch(ServerPlayerEntity player,boolean magnet) {
+        Run run=find(player);
+        return run!=null && !run.pendingDummy && !run.pendingActiveWarp
+                && run.checkpoint==DungeonStage.ROOM_FOUR && run.raftTrial!=null && run.raftTrial.activate(player,magnet);
     }
     private record WarpSetup(Vec3d first, Vec3d second, DungeonGenerator.Structure.WarpPlan plan) { }
     private static WarpSetup prepareWarp(Run run, WarpTarget target) {
@@ -519,10 +548,12 @@ public final class DungeonService {
         return new WarpSetup(first,second,plan);
     }
     private static void warpReady(Run run, WarpTarget target) {
+        if (target==WarpTarget.ROOM_FOUR) { ensureRaftTrial(run); run.raftTrial.reset(); }
         WarpSetup setup=prepareWarp(run,target);
         LivingEntity a=run.session.first(), b=run.session.second(); var s=run.structure;
         if (target==WarpTarget.ROOM_THREE) { ensureTrapArena(run); run.trapArena.start(); }
         else if (run.trapArena!=null) run.trapArena.stop();
+        if (target!=WarpTarget.ROOM_FOUR && run.raftTrial!=null) run.raftTrial.stop();
         CarryService.releaseSession(run.session);
         teleport(a,setup.first()); teleport(b,setup.second());
         if (run.boss!=null) { run.boss.close(); run.boss=null; }
@@ -558,6 +589,7 @@ public final class DungeonService {
         RUNS.remove(run.session.first().getUuid()); RUNS.remove(run.session.second().getUuid());
         if (run.boss!=null) run.boss.close();
         if (run.trapArena!=null) { run.trapArena.close(); run.trapArena=null; }
+        if (run.raftTrial!=null) { run.raftTrial.close(); run.raftTrial=null; }
         CarryService.releaseSession(run.session);
         for (LivingEntity e : new LivingEntity[]{run.session.first(),run.session.second()}) {
             if (e instanceof ServerPlayerEntity p && p.isAlive() && !p.isRemoved()) {

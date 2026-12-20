@@ -1081,4 +1081,81 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 400, batchId = "raft_complete")
+    public void raftMovesPairStopsForBothGadgetsAndResets(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld(); var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        var original=player.getPos(); var commands=player.getServer().getCommandManager();
+        var source=player.getCommandSource().withLevel(2).withSilent();
+        commands.executeWithPrefix(source,"synchro dungeon warp 4"); var run=DungeonService.find(player);
+        c.assertTrue(run!=null && player.getPos().equals(original),"warp moved player during preparation");
+        c.runAtTick(120, () -> {
+            var raft=run.raftTrial; var dummy=run.session==null?null:run.session.second();
+            c.assertTrue(raft!=null && dummy!=null && run.checkpoint==DungeonStage.ROOM_FOUR
+                    && raft.raftX()==10 && !raft.gateOpen(true),"raft did not stop at first gate: "+(raft==null?-1:raft.raftX()));
+            c.assertTrue(Math.abs(player.getX()-(run.structure.origin.getX()+11.5))<.01
+                    && Math.abs(dummy.getX()-player.getX())<.01,"raft did not transport player and dummy together");
+            player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,Vec3d.ofCenter(raft.pos(12,2,9)));
+            net.synchro.mod.gadget.MagnetService.onUse(player);
+            c.assertTrue(raft.gateOpen(true) && c.getWorld().getBlockState(raft.pos(14,1,4)).isAir(),"magnet did not open first gate");
+            c.runAtTick(195, () -> {
+                c.assertTrue(raft.raftX()==20 && !raft.gateOpen(false),"raft did not stop at second gate: "+raft.raftX());
+                c.assertTrue(Math.abs(dummy.getX()-player.getX())<.01,"dummy lost raft");
+                player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,Vec3d.ofCenter(raft.pos(22,3,9)));
+                player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,new net.minecraft.item.ItemStack(net.synchro.mod.item.SynchroItems.GRAPPLE));
+                c.assertTrue(net.synchro.mod.gadget.GrappleService.toggle(player,net.minecraft.util.Hand.MAIN_HAND)
+                        && raft.gateOpen(false) && !net.synchro.mod.gadget.GrappleService.isActive(player),"grapple did not open second gate");
+            });
+            c.runAtTick(280, () -> {
+                c.assertTrue(raft.complete() && raft.raftX()==31 && run.session.second()==dummy
+                        && Math.abs(dummy.getX()-player.getX())<.01,"raft did not deliver pair to finish");
+                var currentFloor=raft.pos(31,0,4);
+                commands.executeWithPrefix(source,"synchro dungeon warp 4");
+                c.runAtTick(300, () -> {
+                    c.assertTrue(run.raftTrial==raft && run.session.second()==dummy && !raft.complete()
+                            && !raft.gateOpen(true) && !raft.gateOpen(false),"repeat warp duplicated raft or failed to reset gates");
+                    var floor=raft.pos(4,0,4);
+                    DungeonService.leave(player);
+                    c.assertTrue(c.getWorld().getBlockState(floor).isAir() && c.getWorld().getBlockState(currentFloor).isAir()
+                            && DungeonService.find(player)==null && player.getPos().squaredDistanceTo(original)<.001,"raft cleanup or return failed");
+                    c.complete();
+                });
+            });
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 240, batchId = "raft_carry_recover")
+    public void raftCarriesPassengerAndRecoversFromFallAndDeath(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld(); var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource().withLevel(2).withSilent(),"synchro dungeon warp 4");
+        var run=DungeonService.find(player);
+        c.runAtTick(90, () -> {
+            var raft=run.raftTrial; var dummy=run.session==null?null:run.session.second();
+            c.assertTrue(raft!=null && dummy!=null && raft.raftX()==10,"raft not at first stop");
+            player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
+            c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"could not pick up dummy on raft");
+            player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,Vec3d.ofCenter(raft.pos(12,2,9)));
+            net.synchro.mod.gadget.MagnetService.onUse(player);
+            c.assertTrue(raft.gateOpen(true),"magnet failed while carrying");
+            c.runAtTick(125, () -> {
+                c.assertTrue(raft.raftX()>10 && net.synchro.mod.carry.CarryService.isCarrying(player,dummy)
+                        && dummy.getY()>=player.getY()+player.getHeight()-.4,"moving raft lost carried dummy");
+                DungeonService.recover(run);
+                c.assertTrue(raft.raftX()==4 && dummy.getVehicle()==null
+                        && player.getPos().squaredDistanceTo(run.checkpoint.recoveryFirst(run.structure))<.001
+                        && dummy.getPos().squaredDistanceTo(run.checkpoint.recoverySecond(run.structure))<.001,
+                        "checkpoint did not reset raft and safely release carry");
+                dummy.damage(c.getWorld().getDamageSources().inWall(),100);
+                c.assertTrue(dummy.isAlive() && player.isAlive() && run.checkpoint==DungeonStage.ROOM_FOUR
+                        && raft.raftX()==4 && SessionManager.find(player.getUuid())==run.session,"death did not recover raft session");
+                dummy.requestTeleport(dummy.getX(),run.structure.origin.getY()-4,dummy.getZ());
+                DungeonService.tick(player.getServer());
+                c.assertTrue(raft.raftX()==4 && dummy.getPos().squaredDistanceTo(run.checkpoint.recoverySecond(run.structure))<.001,
+                        "fall did not recover raft session");
+                DungeonService.leave(player); c.complete();
+            });
+        });
+    }
+
 }
