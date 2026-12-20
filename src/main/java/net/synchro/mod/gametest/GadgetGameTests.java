@@ -146,12 +146,14 @@ public final class GadgetGameTests implements FabricGameTest {
     public void sharedTotemFromEitherPlayer(TestContext c) {
         ServerPlayerEntity first = player(c);
         ServerPlayerEntity second = player(c);
+        first.changeGameMode(net.minecraft.world.GameMode.SURVIVAL);
+        second.changeGameMode(net.minecraft.world.GameMode.SURVIVAL);
         var session = SessionManager.link(first, second);
         SoulLinkService.initialize(session);
         second.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
         first.damage(c.getWorld().getDamageSources().generic(), 100);
         c.assertTrue(first.isAlive() && second.isAlive(), "partner totem did not save players");
-        c.assertTrue(first.getHealth() == 1 && second.getHealth() == 1, "health not shared after totem");
+        c.assertTrue(first.getHealth() == 1 && second.getHealth() == 1, "health not shared after totem: " + first.getHealth() + ", " + second.getHealth() + ", pool=" + session.health().current());
         c.assertTrue(second.getMainHandStack().isEmpty(), "partner totem not consumed");
         SessionManager.unlink(first.getUuid());
         c.complete();

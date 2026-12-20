@@ -78,7 +78,7 @@ public final class MagnetService {
         Vec3d offset = center.subtract(eye);
         double along = offset.dotProduct(direction);
         boolean locked = target.getUuid().equals(LOCKS.get(player.getUuid()));
-        double radius = locked ? 2.5 : 1.8;
+        double radius = locked ? 3.0 : 1.8;
         double sideways = offset.subtract(direction.multiply(along)).lengthSquared();
         if (along < 0 || offset.lengthSquared() > RANGE * RANGE || sideways > radius * radius
                 || !GadgetRaycast.chunksLoaded(world, eye, center)) { release(player); return; }
