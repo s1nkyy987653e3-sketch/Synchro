@@ -541,6 +541,10 @@ public final class DungeonGameTests implements FabricGameTest {
                 }
             });
         }
+        c.runAtTick(95, () -> {
+            double shift=run.boss.visuals().shieldBounds().minZ-(run.boss.boss.getZ()-.9);
+            c.assertTrue(shift>.1 && shift<2.4,"shield targeting skipped interpolation: "+shift);
+        });
         c.runAtTick(100, () -> {
             var visuals=run.boss.visuals();
             c.assertTrue(Math.abs(visuals.shieldBounds().minZ-(run.boss.boss.getZ()+1.6))<.01,"shield did not shift 2.5 blocks");

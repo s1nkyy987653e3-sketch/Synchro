@@ -24,6 +24,8 @@ public final class BossVisuals {
     private final TwoFacedBossEntity boss;
     private final BlockDisplayEntity shield, core;
     private boolean open;
+    private double shiftFrom, shiftTo;
+    private long shiftStart;
 
     private BossVisuals(TwoFacedBossEntity boss, BlockDisplayEntity shield, BlockDisplayEntity core) {
         this.boss=boss; this.shield=shield; this.core=core;
@@ -53,7 +55,16 @@ public final class BossVisuals {
     private static AffineTransformation transform(float x,float y,float z,float sx,float sy,float sz) {
         return new AffineTransformation(new Vector3f(x,y,z),new Quaternionf(),new Vector3f(sx,sy,sz),new Quaternionf());
     }
+    private double shiftAt(long tick) {
+        double progress=Math.max(0,Math.min(1,(tick-shiftStart)/10.0));
+        return shiftFrom+(shiftTo-shiftFrom)*progress;
+    }
     private void apply(boolean value,boolean animate) {
+        long now=boss.getWorld().getTime();
+        double current=shiftAt(now);
+        shiftTo=value?2.5:0;
+        shiftFrom=animate?current:shiftTo;
+        shiftStart=now;
         var sa=(DisplayEntityAccessor)shield;
         var ca=(DisplayEntityAccessor)core;
         sa.synchro$setInterpolationDuration(animate?10:0);
@@ -77,7 +88,8 @@ public final class BossVisuals {
     }
     public Box shieldBounds() {
         Vec3d p=boss.getPos();
-        double z=open?1.6:-.9;
+        // Aim at the interpolated shield, not the final position while it is moving.
+        double z=-.9+shiftAt(boss.getWorld().getTime());
         return new Box(p.x-1.05,p.y+.05,p.z+z,p.x-.8,p.y+2.65,p.z+z+1.8);
     }
     public BlockDisplayEntity shield() { return shield; }
