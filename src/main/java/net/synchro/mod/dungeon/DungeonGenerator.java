@@ -92,7 +92,11 @@ public final class DungeonGenerator {
                 put(p,state.with(net.minecraft.block.WeightedPressurePlateBlock.POWER,0));
         }
         public void cleanup() {
-            for (var entry : new LinkedHashMap<>(placed).entrySet()) {
+            // Remove attachments before their supports, including when chunk section
+            // updates notify neighbors despite NOTIFY_LISTENERS.
+            var entries=new ArrayList<>(placed.entrySet());
+            entries.sort((a,b) -> Integer.compare(b.getKey().getY(),a.getKey().getY()));
+            for (var entry : entries) {
                 BlockState current=world.getBlockState(entry.getKey());
                 if (current.equals(entry.getValue()) || current.isOf(Blocks.LEVER) && entry.getValue().isOf(Blocks.LEVER)
                         || current.isOf(Blocks.IRON_BARS) && entry.getValue().isOf(Blocks.IRON_BARS)
