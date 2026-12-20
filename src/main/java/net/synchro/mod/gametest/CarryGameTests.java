@@ -35,6 +35,8 @@ public final class CarryGameTests implements FabricGameTest {
         context.assertTrue(result == ActionResult.SUCCESS, "pickup callback returned " + result);
         context.assertTrue(dummy.getVehicle() == player, "dummy is not riding player");
         context.assertTrue(CarryService.find(player) != null, "carry state missing");
+        context.assertTrue(dummy.getY() >= player.getY() + player.getHeight() - 0.4,
+                "passenger was not positioned above the carrier: " + dummy.getPos());
         return dummy;
     }
 

@@ -11,6 +11,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket;
+import net.minecraft.network.packet.s2c.play.EntityPassengersSetS2CPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -55,7 +56,9 @@ public final class CarryService {
         if (!passenger.startRiding(carrier)) return false;
         Carry carry = new Carry(carrier, passenger, session, ++nextToken);
         CARRIES.put(carrier.getUuid(), carry);
+        carrier.updatePassengerPosition(passenger);
         publish(carry, true);
+        syncPassengers(carry);
         return true;
     }
 
@@ -122,7 +125,10 @@ public final class CarryService {
         LAST_ATTEMPT.remove(carry.carrier().getUuid());
         if (carry.passenger().getVehicle() == carry.carrier()) {
             carry.passenger().stopRiding();
+            syncPassengers(carry);
             if (release != null && !carry.passenger().isRemoved()) carry.passenger().requestTeleport(release.x, release.y, release.z);
+        } else {
+            syncPassengers(carry);
         }
         publish(carry, false);
     }
@@ -158,11 +164,22 @@ public final class CarryService {
     private static void send(ServerPlayerEntity player, CarryStatePayload payload) {
         if (player.networkHandler != null && ServerPlayNetworking.canSend(player, CarryStatePayload.ID)) ServerPlayNetworking.send(player, payload);
     }
-    private static void publish(Carry carry, boolean active) {
+    private static HashSet<ServerPlayerEntity> viewers(Carry carry) {
         HashSet<ServerPlayerEntity> viewers = new HashSet<>(PlayerLookup.tracking(carry.carrier()));
         viewers.add(carry.carrier());
         if (carry.passenger() instanceof ServerPlayerEntity player) viewers.add(player);
+        return viewers;
+    }
+
+    private static void syncPassengers(Carry carry) {
+        EntityPassengersSetS2CPacket packet = new EntityPassengersSetS2CPacket(carry.carrier());
+        for (ServerPlayerEntity viewer : viewers(carry)) {
+            if (viewer.networkHandler != null) viewer.networkHandler.sendPacket(packet);
+        }
+    }
+
+    private static void publish(Carry carry, boolean active) {
         CarryStatePayload payload = state(carry, active);
-        viewers.forEach(player -> send(player, payload));
+        viewers(carry).forEach(player -> send(player, payload));
     }
 }

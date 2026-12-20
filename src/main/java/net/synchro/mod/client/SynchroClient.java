@@ -25,7 +25,7 @@ public final class SynchroClient implements ClientModInitializer {
                 (payload, context) -> context.client().execute(() -> ClientCarryState.apply(payload)));
         ClientPreAttackCallback.EVENT.register((client, player, clickCount) -> {
             var state = ClientCarryState.get(player.getId());
-            if (state == null || player.getFirstPassenger() == null || player.getFirstPassenger().getId() != state.passengerId()) return false;
+            if (state == null) return false;
             if (clickCount > 0 && ClientPlayNetworking.canSend(ThrowRequestPayload.ID)) {
                 ClientPlayNetworking.send(new ThrowRequestPayload(state.passengerId(), state.token()));
             }

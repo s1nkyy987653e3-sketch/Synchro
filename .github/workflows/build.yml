@@ -28,6 +28,30 @@ jobs:
           PYBUILD
             exit 1
           }
+      - name: Inspect vanilla passenger tracking
+        run: |
+          python3 - <<'PYCODE'
+          import glob, subprocess, zipfile, re
+          candidates = glob.glob('/home/runner/.gradle/caches/fabric-loom/**/*.jar', recursive=True)
+          for jar in candidates:
+              try:
+                  with zipfile.ZipFile(jar) as f:
+                      if 'net/minecraft/server/network/EntityTrackerEntry.class' not in f.namelist(): continue
+                  for cls, names in [('net.minecraft.server.network.EntityTrackerEntry',['tick','startTracking']),('net.minecraft.server.world.ServerChunkManager',['sendToNearbyPlayers']),('net.minecraft.test.TestContext',['createMockCreativeServerPlayerInWorld']),('net.minecraft.entity.Entity',['updatePassengerPosition'])]:
+                      out = subprocess.check_output(['javap','-p','-c','-classpath',jar,cls], text=True)
+                      for name in names:
+                          start = out.find(' '+name+'(')
+                          if start < 0: continue
+                          start = out.rfind('\n', 0, start)
+                          match = re.search(r'\n  (?:public|protected|private|static) ', out[start + 2:])
+                          end = start + 2 + match.start() if match else len(out)
+                          text = cls+'.'+name+out[start:end]
+                          for i in range(0,len(text),2900):
+                              part = text[i:i+2900].replace('%','%25').replace('\n','%0A')
+                              print('::notice title=Passenger bytecode::'+part)
+                  break
+              except (OSError, zipfile.BadZipFile): pass
+          PYCODE
       - name: Run dummy GameTests
         timeout-minutes: 5
         run: |
@@ -78,7 +102,7 @@ jobs:
       - name: Verify release jar
         run: |
           set -eu
-          jarfile=build/libs/synchro-0.3.0-dev.jar
+          jarfile=build/libs/synchro-0.4.0-dev.jar
           test -f "$jarfile"
           jar tf "$jarfile" | grep -Fx 'fabric.mod.json'
           jar tf "$jarfile" | grep -Fx 'synchro.mixins.json'
@@ -90,6 +114,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: synchro-fabric-1.21.1
-          path: build/libs/synchro-0.3.0-dev.jar
+          path: build/libs/synchro-0.4.0-dev.jar
           if-no-files-found: error
           retention-days: 30
