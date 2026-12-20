@@ -204,6 +204,27 @@ public final class DungeonGenerator {
             for (int x : new int[]{3,6,10,12,17,20,23,35,39})
                 for (int z : new int[]{2,5,8}) s.place(x,0,z,Blocks.GLOWSTONE.getDefaultState());
             s.place(27,-2,5,Blocks.GLOWSTONE.getDefaultState());
+            // Perimeter lights only replace generated floor, never the pit or puzzle blocks.
+            for (int x=2;x<=40;x+=2) for (int z : new int[]{1,9})
+                if (world.getBlockState(s.pos(x,0,z)).isOf(Blocks.STONE_BRICKS))
+                    s.place(x,0,z,Blocks.SEA_LANTERN.getDefaultState());
+            for (int x=44;x<=58;x+=2) for (int z : new int[]{1,15})
+                s.place(x,0,z,Blocks.SEA_LANTERN.getDefaultState());
+            for (int z=3;z<=13;z+=2) for (int x : new int[]{44,58})
+                s.place(x,0,z,Blocks.SEA_LANTERN.getDefaultState());
+            // Wall-side columns keep the central traversal and launch paths clear.
+            for (int x : new int[]{3,6,17,21,35,39}) for (int z : new int[]{1,9}) {
+                s.place(x,1,z,Blocks.CHISELED_DEEPSLATE.getDefaultState());
+                s.place(x,2,z,Blocks.CHISELED_DEEPSLATE.getDefaultState());
+                s.place(x,3,z,Blocks.SOUL_SOIL.getDefaultState());
+                s.place(x,4,z,Blocks.SOUL_FIRE.getDefaultState());
+            }
+            for (int x : new int[]{45,49,54,57}) for (int z : new int[]{1,15}) {
+                s.place(x,1,z,Blocks.CHISELED_DEEPSLATE.getDefaultState());
+                s.place(x,2,z,Blocks.CHISELED_DEEPSLATE.getDefaultState());
+                s.place(x,3,z,Blocks.SOUL_SOIL.getDefaultState());
+                s.place(x,4,z,Blocks.SOUL_FIRE.getDefaultState());
+            }
             s.loadChunks();
             return s;
         } catch (RuntimeException e) { s.cleanup(); throw e; }

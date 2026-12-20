@@ -77,6 +77,12 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(w.getBlockState(s.pos(30,0,5)).isAir(),"pit was filled");
         c.assertTrue(w.getBlockState(s.plate()).isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE),"plate missing");
         c.assertTrue(w.getBlockState(s.pos(50,0,8)).isOf(Blocks.STONE_BRICKS),"arena floor missing");
+        c.assertTrue(w.getBlockState(s.pos(4,0,1)).isOf(Blocks.SEA_LANTERN)
+                && w.getBlockState(s.pos(46,0,15)).isOf(Blocks.SEA_LANTERN),"perimeter lights missing");
+        c.assertTrue(w.getBlockState(s.pos(3,2,1)).isOf(Blocks.CHISELED_DEEPSLATE)
+                && w.getBlockState(s.pos(3,3,1)).isOf(Blocks.SOUL_SOIL)
+                && w.getBlockState(s.pos(3,4,1)).isOf(Blocks.SOUL_FIRE)
+                && w.getBlockState(s.pos(49,4,15)).isOf(Blocks.SOUL_FIRE),"soul fire columns missing");
         c.assertTrue(w.getBlockState(s.pos(59,5,8)).isOf(Blocks.POLISHED_DEEPSLATE)
                 && w.getBlockState(s.pos(50,5,16)).isOf(Blocks.POLISHED_DEEPSLATE),"arena walls missing");
         c.assertTrue(w.getBlockState(s.pos(42,1,5)).isOf(Blocks.POLISHED_DEEPSLATE),"arena entrance is not initially closed");
