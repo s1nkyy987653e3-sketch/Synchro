@@ -3,6 +3,9 @@ package net.synchro.mod.gametest;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.Blocks;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.synchro.mod.soul.SoulLinkService;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.TestContext;
@@ -48,6 +51,27 @@ public final class CarryGameTests implements FabricGameTest {
         context.assertTrue(dummy.getVelocity().squaredDistanceTo(expected) < 1e-8, "incorrect throw impulse: " + dummy.getVelocity());
         context.assertTrue(!CarryService.throwPassenger(player, new ThrowRequestPayload(dummy.getId(), token)), "duplicate throw accepted");
         SessionManager.unlink(player.getUuid());
+        context.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE)
+    public void carryLinkedPlayer(TestContext context) {
+        ServerPlayerEntity carrier = context.createMockCreativeServerPlayerInWorld();
+        ServerPlayerEntity passenger = context.createMockCreativeServerPlayerInWorld();
+        BlockPos base = context.getAbsolutePos(new BlockPos(2, 2, 2));
+        carrier.refreshPositionAndAngles(base.getX() + 0.5, base.getY(), base.getZ() + 0.5, 0, 0);
+        passenger.refreshPositionAndAngles(base.getX() + 2.0, base.getY(), base.getZ() + 0.5, 0, 0);
+        var session = SessionManager.link(carrier, passenger);
+        SoulLinkService.initialize(session);
+        carrier.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.STICK));
+        context.assertTrue(!CarryService.pickup(carrier, passenger, Hand.MAIN_HAND), "pickup with item succeeded");
+        carrier.setStackInHand(Hand.MAIN_HAND, ItemStack.EMPTY);
+        ActionResult result = UseEntityCallback.EVENT.invoker().interact(carrier, context.getWorld(), Hand.MAIN_HAND, passenger, null);
+        context.assertTrue(result == ActionResult.SUCCESS && passenger.getVehicle() == carrier, "linked player was not mounted");
+        var carry = CarryService.find(carrier);
+        context.assertTrue(CarryService.throwPassenger(carrier, new ThrowRequestPayload(passenger.getId(), carry.token())), "player throw failed");
+        context.assertTrue(passenger.getVehicle() == null && passenger.getVelocity().lengthSquared() > 1, "player throw did not apply velocity");
+        SessionManager.unlink(carrier.getUuid());
         context.complete();
     }
 

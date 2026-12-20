@@ -46,6 +46,18 @@ public final class DummyGameTests implements FabricGameTest {
         context.complete();
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE)
+    public void lethalDummyDamageEndsSession(TestContext context) {
+        ServerPlayerEntity player = playerAt(context, 2, 2, 2);
+        command(player, "synchro test_dummy");
+        SynchroDummyEntity dummy = linkedDummy(context, player);
+        dummy.damage(context.getWorld().getDamageSources().playerAttack(player), 100.0f);
+        context.assertTrue(player.getHealth() <= 0.0f, "fatal dummy damage did not affect player");
+        context.assertTrue(dummy.isRemoved(), "fatal dummy damage did not remove dummy");
+        context.assertTrue(SessionManager.find(player.getUuid()) == null, "fatal damage did not end session");
+        context.complete();
+    }
+
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 120)
     public void actualFall(TestContext context) {
         for (int x = 0; x < 6; x++) for (int z = 0; z < 6; z++) context.setBlockState(x, 0, z, Blocks.STONE);
