@@ -57,13 +57,19 @@ public final class DungeonGenerator {
             return true;
         }
         public boolean openBridge() {
-            for (int x=26;x<=33;x++) for (int z=4;z<=6;z++) if (!world.getBlockState(pos(x,0,z)).isAir()) return false;
-            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) {
+            // The bridge runs beside the plate, not above its occupant. Check every
+            // block volume before changing either the door or the bridge: entities
+            // standing or flying in that space must never be entombed.
+            for (int x=26;x<=33;x++) for (int z=5;z<=7;z++) {
+                BlockPos p=pos(x,0,z);
+                if (!world.getBlockState(p).isAir() || !world.getOtherEntities(null,new Box(p).contract(1.0e-7)).isEmpty()) return false;
+            }
+            for (int y=1;y<=3;y++) for (int z=5;z<=7;z++) {
                 BlockPos p=pos(25,y,z); BlockState old=placed.get(p);
                 if (old == null || !world.getBlockState(p).isOf(old.getBlock())) return false;
             }
-            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) removeOwned(pos(25,y,z));
-            for (int x=26;x<=33;x++) for (int z=4;z<=6;z++) place(x,0,z,FLOOR);
+            for (int y=1;y<=3;y++) for (int z=5;z<=7;z++) removeOwned(pos(25,y,z));
+            for (int x=26;x<=33;x++) for (int z=5;z<=7;z++) place(x,0,z,FLOOR);
             return true;
         }
         public void resetLever() {
@@ -141,7 +147,9 @@ public final class DungeonGenerator {
             for (int x=22;x<=23;x++) for (int z=4;z<=6;z++) for (int y=1;y<=5;y++) s.place(x,y,z,FLOOR);
             for (int z=4;z<=5;z++) s.place(23,6,z,Blocks.RED_CARPET.getDefaultState());
             // A rescue shelf just beyond the glass is within magnet reach, with the deeper void beyond it.
-            for (int x=26;x<=28;x++) for (int z=4;z<=6;z++) s.place(x,-2,z,FLOOR);
+            for (int x=26;x<=28;x++) for (int z=4;z<=7;z++) s.place(x,-2,z,FLOOR);
+            // One step joins the lower plate ledge to the bridge without filling the plate column.
+            s.place(27,-1,4,FLOOR);
             s.place(26,-1,4,Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE.getDefaultState());
             // Floor-level insets complement the ceiling lights and illuminate players and the shelf.
             for (int x : new int[]{3,6,10,12,17,20,23,35,39})

@@ -66,6 +66,7 @@ public final class SynchroMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(ThrowRequestPayload.ID,
                 (payload, context) -> CarryService.throwPassenger(context.player(), payload));
         ServerLivingEntityEvents.ALLOW_DAMAGE.register(DungeonService::allowDamage);
+        ServerLivingEntityEvents.ALLOW_DEATH.register(DungeonService::allowDeath);
         ServerTickEvents.END_SERVER_TICK.register(DungeonService::tick);
         ServerTickEvents.END_SERVER_TICK.register(CarryService::tick);
         ServerTickEvents.END_SERVER_TICK.register(GrappleService::tick);

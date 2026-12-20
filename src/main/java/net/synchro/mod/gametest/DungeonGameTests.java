@@ -42,6 +42,22 @@ public final class DungeonGameTests implements FabricGameTest {
                     new Vec3d(packet.getX(),packet.getY(),packet.getZ()).squaredDistanceTo(pos)<4);
         }
     }
+    private static final class LifeCapture extends io.netty.channel.ChannelOutboundHandlerAdapter {
+        final java.util.List<Float> health=new java.util.ArrayList<>();
+        final java.util.List<Byte> statuses=new java.util.ArrayList<>();
+        int deathMessages;
+        @Override public void write(io.netty.channel.ChannelHandlerContext ctx,Object message,io.netty.channel.ChannelPromise promise) throws Exception {
+            collect(message); super.write(ctx,message,promise);
+        }
+        void collect(Object message) {
+            if (message instanceof net.minecraft.network.packet.s2c.play.HealthUpdateS2CPacket packet) health.add(packet.getHealth());
+            else if (message instanceof net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket packet) statuses.add(packet.getStatus());
+            else if (message instanceof net.minecraft.network.packet.s2c.play.DeathMessageS2CPacket) deathMessages++;
+            else if (message instanceof net.minecraft.network.packet.BundlePacket<?> bundle)
+                for (var packet:bundle.getPackets()) collect(packet);
+        }
+        boolean sawDeath() { return deathMessages>0 || health.stream().anyMatch(value -> value<=0) || statuses.contains((byte)3); }
+    }
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
     public void generatorChecksSpaceAndBuildsBothRooms(TestContext c) {
         BlockPos origin=c.getAbsolutePos(new BlockPos(0,30,25));
@@ -107,16 +123,29 @@ public final class DungeonGameTests implements FabricGameTest {
         dummy.setPosition(Vec3d.ofBottomCenter(s.plate()));
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost moving dummy to plate");
         dummy.setVelocity(Vec3d.ZERO);
+        // A participant in a prospective bridge block must defer the entire transition.
+        player.setPosition(s.point(30.5,0,5.5));
+        s.world.setBlockState(s.plate(),s.world.getBlockState(s.plate()).with(WeightedPressurePlateBlock.POWER,1));
+        DungeonService.tick(player.getServer());
+        c.assertTrue(run.checkpoint==1 && s.world.getBlockState(s.pos(30,0,5)).isAir()
+                && s.world.getBlockState(s.pos(25,1,5)).isOf(Blocks.GLASS),"bridge trapped an occupant or partly opened");
+        player.teleport(s.world,s.origin.getX()+16.5,s.origin.getY()+1,s.origin.getZ()+2.5,0,0);
+        s.resetPlate();
         c.assertTrue(DungeonService.find(player)==run && SessionManager.find(player.getUuid())==run.session && dummy.isAlive() && !dummy.isRemoved() && player.isAlive(), "invalid before bridge: run="+(DungeonService.find(player)==run)+" link="+(SessionManager.find(player.getUuid())==run.session)+" dummyAlive="+dummy.isAlive()+" dummyRemoved="+dummy.isRemoved()+" playerAlive="+player.isAlive()+" plate="+s.world.getBlockState(s.plate()));
         c.runAtTick(90, () -> {
         DungeonService.tick(player.getServer());
         c.assertTrue(run.checkpoint==2 && s.world.getBlockState(s.pos(30,0,5)).isOf(Blocks.STONE_BRICKS),"second checkpoint failed: cp="+run.checkpoint+" plate="+s.world.getBlockState(s.plate())+" dummy="+dummy.getPos()+" door="+s.world.getBlockState(s.pos(25,1,5))+" pit="+s.world.getBlockState(s.pos(30,0,5)));
+        c.assertTrue(!dummy.isInsideWall() && s.world.isSpaceEmpty(dummy,dummy.getBoundingBox()),"plate occupant is inside bridge");
+        float hp=dummy.getHealth();
         BlockPos generated=s.pos(3,0,3);
+        c.runAtTick(130, () -> {
+        c.assertTrue(dummy.isAlive() && !dummy.isInsideWall() && dummy.getHealth()==hp,"plate occupant suffocated after bridge opened");
         player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource().withLevel(2).withSilent(), "synchro dungeon leave");
         c.assertTrue(player.getPos().squaredDistanceTo(start)<0.001,"leave did not restore original position");
         c.assertTrue(dummy.isRemoved() && DungeonService.find(player)==null,"leave leaked dummy or run");
         c.assertTrue(s.world.getBlockState(generated).isAir(),"leave did not clean generated blocks");
         c.complete();
+        });
         });
         });
         });
@@ -266,6 +295,84 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(player.getPos().squaredDistanceTo(original)<.001,"pending leave did not restore player");
         c.assertTrue(run.structure.world.getBlockState(floor).isAir(),"pending leave leaked structure");
         c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
+    public void lethalDummyDamageResetsCheckpointWithoutTotem(TestContext c) {
+        ServerPlayerEntity player=c.createMockCreativeServerPlayerInWorld();
+        BlockPos p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        DungeonService.start(player);
+        var run=DungeonService.find(player);
+        c.runAtTick(40, () -> {
+            c.assertTrue(run.session!=null,"dummy failed to spawn");
+            var dummy=run.session.second();
+            var s=run.structure;
+            s.world.setBlockState(s.lever(),s.world.getBlockState(s.lever()).with(LeverBlock.POWERED,true));
+            DungeonService.tick(player.getServer());
+            c.assertTrue(run.checkpoint==1,"checkpoint one unavailable");
+            run.session.health().damage(8);
+            net.synchro.mod.soul.SoulLinkService.initialize(run.session);
+            player.setStackInHand(net.minecraft.util.Hand.OFF_HAND,new net.minecraft.item.ItemStack(net.minecraft.item.Items.TOTEM_OF_UNDYING));
+            var wire=channel(player);
+            var packets=new LifeCapture(); wire.pipeline().addLast("dummy-soft-death",packets);
+            s.world.setBlockState(s.plate(),s.world.getBlockState(s.plate()).with(WeightedPressurePlateBlock.POWER,1));
+            dummy.damage(s.world.getDamageSources().inWall(),100);
+            c.assertTrue(dummy.isAlive() && !dummy.isRemoved() && player.isAlive(),"lethal dummy damage killed a participant");
+            c.assertTrue(SessionManager.find(player.getUuid())==run.session && DungeonService.find(player)==run,"death lost the session");
+            c.assertTrue(dummy.getHealth()==dummy.getMaxHealth() && player.getHealth()==player.getMaxHealth()
+                    && run.session.health().current()==run.session.health().maximum(),"soft reset did not restore full shared health");
+            c.assertTrue(run.checkpoint==1 && dummy.getX()==s.origin.getX()+16.5 && player.getX()==s.origin.getX()+16.5,"soft reset missed active checkpoint");
+            c.assertTrue(s.world.getBlockState(s.plate()).get(WeightedPressurePlateBlock.POWER)==0,"unfinished room mechanism not reset");
+            c.assertTrue(player.getOffHandStack().isOf(net.minecraft.item.Items.TOTEM_OF_UNDYING),"dungeon reset consumed the totem");
+            c.runAtTick(60, () -> {
+                wire.runPendingTasks();
+                c.assertTrue(!packets.sawDeath(),"death-screen packet sent for dummy reset");
+                wire.pipeline().remove(packets);
+                DungeonService.leave(player);
+                c.complete();
+            });
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
+    public void lethalPlayerDamageResetsBothPlayers(TestContext c) {
+        ServerPlayerEntity a=c.createMockCreativeServerPlayerInWorld();
+        ServerPlayerEntity b=c.createMockCreativeServerPlayerInWorld();
+        BlockPos p=c.getAbsolutePos(new BlockPos(2,2,2));
+        a.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        b.refreshPositionAndAngles(p.getX()+2.5,p.getY(),p.getZ()+.5,0,0);
+        a.changeGameMode(net.minecraft.world.GameMode.SURVIVAL);
+        b.changeGameMode(net.minecraft.world.GameMode.SURVIVAL);
+        var link=SessionManager.link(a,b);
+        net.synchro.mod.soul.SoulLinkService.initialize(link);
+        DungeonService.start(a);
+        var run=DungeonService.find(a);
+        b.setStackInHand(net.minecraft.util.Hand.OFF_HAND,new net.minecraft.item.ItemStack(net.minecraft.item.Items.TOTEM_OF_UNDYING));
+        var ca=channel(a); var cb=channel(b);
+        var pa=new LifeCapture(); var pb=new LifeCapture();
+        ca.pipeline().addLast("player-a-soft-death",pa); cb.pipeline().addLast("player-b-soft-death",pb);
+        c.runAtTick(80, () -> {
+            link.health().damage(7);
+            net.synchro.mod.soul.SoulLinkService.initialize(link);
+            a.damage(run.structure.world.getDamageSources().generic(),100);
+            c.assertTrue(a.isAlive() && b.isAlive() && SessionManager.find(a.getUuid())==link,"first player death was not cancelled");
+            c.assertTrue(a.getHealth()==a.getMaxHealth() && b.getHealth()==b.getMaxHealth() && link.health().current()==link.health().maximum(),"player reset failed to refill shared health");
+            c.assertTrue(b.getOffHandStack().isOf(net.minecraft.item.Items.TOTEM_OF_UNDYING),"player reset consumed partner totem");
+        });
+        c.runAtTick(110, () -> {
+            b.damage(run.structure.world.getDamageSources().generic(),100);
+            c.assertTrue(a.isAlive() && b.isAlive() && SessionManager.find(b.getUuid())==link,"second player death was not cancelled");
+            c.assertTrue(a.getHealth()==a.getMaxHealth() && b.getHealth()==b.getMaxHealth(),"second reset health not full");
+            c.assertTrue(b.getOffHandStack().isOf(net.minecraft.item.Items.TOTEM_OF_UNDYING),"second reset consumed totem");
+        });
+        c.runAtTick(130, () -> {
+            ca.runPendingTasks(); cb.runPendingTasks();
+            c.assertTrue(!pa.sawDeath() && !pb.sawDeath(),"death-screen packet sent to players");
+            ca.pipeline().remove(pa); cb.pipeline().remove(pb);
+            DungeonService.leave(a);
+            c.complete();
+        });
     }
 
 }

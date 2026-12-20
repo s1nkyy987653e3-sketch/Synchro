@@ -32,6 +32,12 @@ public final class SoulLinkService {
         if (session.second() instanceof ServerPlayerEntity player) send(player, session.health().current());
     }
 
+    /** Restores the shared pool and synchronizes both participants and HUDs. */
+    public static void restoreFull(Session session) {
+        session.health().heal(session.health().maximum());
+        initialize(session);
+    }
+
     /** Called before vanilla death handling, while both inventories are still intact. */
     public static boolean trySharedTotem(LivingEntity actor) {
         if (actor.getWorld().isClient) return false;

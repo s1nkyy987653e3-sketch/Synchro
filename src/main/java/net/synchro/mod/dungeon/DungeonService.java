@@ -22,6 +22,9 @@ import net.minecraft.util.math.ChunkPos;
 import java.util.Comparator;
 import java.util.Set;
 import net.minecraft.text.Text;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.synchro.mod.soul.SoulLinkService;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
@@ -225,6 +228,20 @@ public final class DungeonService {
         teleport(run.session.second(),s.point(x,1,run.checkpoint==1?8.5:6.5));
         if (run.checkpoint==0) s.resetLever();
         if (run.checkpoint==1) s.resetPlate();
+    }
+    /** Fabric invokes this before vanilla death/totem handling. */
+    public static boolean allowDeath(LivingEntity entity, DamageSource source, float amount) {
+        Run run=find(entity);
+        if (run==null || run.pendingDummy || run.session==null
+                || entity.isRemoved() || entity.getWorld()!=run.structure.world
+                || SessionManager.find(entity.getUuid())!=run.session) return true;
+        LivingEntity partner=run.session.partner(entity.getUuid());
+        if (!partner.isAlive() || partner.isRemoved() || partner.getWorld()!=run.structure.world) return true;
+        SoulLinkService.restoreFull(run.session);
+        recover(run);
+        run.structure.world.playSound(null, run.session.first().getBlockPos(),
+                SoundEvents.ENTITY_VILLAGER_NO, SoundCategory.PLAYERS, 1.0f, 0.7f);
+        return false;
     }
     public static boolean allowDamage(LivingEntity entity, DamageSource source, float amount) {
         Run run=find(entity);
