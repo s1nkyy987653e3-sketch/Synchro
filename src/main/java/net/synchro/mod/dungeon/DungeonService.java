@@ -404,6 +404,7 @@ public final class DungeonService {
                     run.trapArena.tick();
                     if (run.trapArena.atExit(run.initiator)) {
                         run.trapArena.stop(); run.checkpoint=DungeonStage.ROOM_TWO_COMPLETE;
+                        CarryService.releaseSession(run.session);
                         teleport(first,run.checkpoint.recoveryFirst(s)); teleport(second,run.checkpoint.recoverySecond(s));
                         run.initiator.sendMessage(Text.literal("Арена ловушек пройдена. Возвращение к переходу перед боссом."),false);
                     }

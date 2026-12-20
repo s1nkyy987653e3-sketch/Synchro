@@ -977,16 +977,20 @@ public final class DungeonGameTests implements FabricGameTest {
             });
             c.runAtTick(180, () -> {
                 c.assertTrue(arena.complete(),"arena did not complete after finite waves");
+                var mobs=arena.enemies();
+                var changed=arena.pos(0,4,0); world.setBlockState(changed,Blocks.DIAMOND_BLOCK.getDefaultState());
                 var exit=arena.point(8.5,1,14.5);
                 player.teleport(world,exit.x,exit.y,exit.z,0,0);
                 DungeonService.tick(player.getServer());
                 c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO_COMPLETE && run.session.second()==dummy,
                         "arena exit did not return the linked pair");
-                var arenaFloor=arena.pos(2,0,2); var mobs=arena.enemies();
+                var arenaFloor=arena.pos(2,0,2);
                 DungeonService.leave(player);
                 c.assertTrue(world.getBlockState(arenaFloor).isAir() && mobs.stream().allMatch(e -> e.isRemoved())
+                        && world.getBlockState(changed).isOf(Blocks.DIAMOND_BLOCK)
                         && DungeonService.find(player)==null && player.getPos().squaredDistanceTo(original)<.001,
-                        "arena leave leaked blocks, enemies, run, or return");
+                        "arena leave leaked objects or modified an unrelated block");
+                world.setBlockState(changed,Blocks.AIR.getDefaultState());
                 c.complete();
             });
         });
@@ -1017,6 +1021,37 @@ public final class DungeonGameTests implements FabricGameTest {
                         "grapple trap did not damage arena enemy: health="+enemy.getHealth()
                         +" ray="+net.synchro.mod.gadget.GadgetRaycast.cast(player,net.synchro.mod.gadget.GrappleService.RANGE,net.minecraft.world.RaycastContext.ShapeType.COLLIDER));
                 DungeonService.leave(player); c.complete();
+            });
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 260, batchId = "trap_failure_and_replace")
+    public void occupiedTrapArenaIsSafeAndPendingTargetCanChange(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld(); var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        var commands=player.getServer().getCommandManager(); var source=player.getCommandSource().withLevel(2).withSilent();
+        commands.executeWithPrefix(source,"synchro dungeon warp 1");
+        var run=DungeonService.find(player); var world=c.getWorld();
+        c.runAtTick(100, () -> {
+            c.assertTrue(run.session!=null && run.checkpoint==DungeonStage.ROOM_ONE,"first room not ready");
+            var dummy=run.session.second(); var before=player.getPos();
+            var occupied=run.structure.pos(5,0,29); world.setBlockState(occupied,Blocks.DIAMOND_BLOCK.getDefaultState());
+            commands.executeWithPrefix(source,"synchro dungeon warp 3");
+            c.assertTrue(DungeonService.find(player)==run && run.trapArena==null && run.session.second()==dummy
+                    && player.getPos().equals(before) && world.getBlockState(occupied).isOf(Blocks.DIAMOND_BLOCK),
+                    "blocked arena modified world or active run");
+            world.setBlockState(occupied,Blocks.AIR.getDefaultState());
+            commands.executeWithPrefix(source,"synchro dungeon warp 3");
+            var arena=run.trapArena;
+            c.assertTrue(arena!=null && player.getPos().equals(before),"arena preparation moved player");
+            commands.executeWithPrefix(source,"synchro dungeon warp boss");
+            c.runAtTick(150, () -> {
+                c.assertTrue(DungeonService.find(player)==run && run.checkpoint==DungeonStage.BOSS && run.boss!=null
+                        && run.session.second()==dummy && arena.enemies().isEmpty(),"pending boss did not replace pending room 3");
+                var floor=arena.pos(2,0,2);
+                DungeonService.leave(player);
+                c.assertTrue(world.getBlockState(floor).isAir() && DungeonService.find(player)==null,"unused arena leaked after leave");
+                c.complete();
             });
         });
     }
