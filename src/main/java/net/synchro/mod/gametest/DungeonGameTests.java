@@ -375,7 +375,7 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 150)
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 150, batchId = "bypass_reset")
     public void bypassAndKillStillResetDungeon(TestContext c) {
         ServerPlayerEntity player=c.createMockCreativeServerPlayerInWorld();
         BlockPos p=c.getAbsolutePos(new BlockPos(2,2,2));
