@@ -37,7 +37,7 @@ public final class MagnetService {
         long now = player.getServerWorld().getTime();
         Long previous = LAST_SWITCH.get(player.getUuid());
         if (previous != null && now - previous < 6) return;
-        GadgetRaycast.Ray ray = GadgetRaycast.cast(player, RANGE, RaycastContext.ShapeType.OUTLINE);
+        GadgetRaycast.Ray ray = GadgetRaycast.castMagnet(player, RANGE, RaycastContext.ShapeType.OUTLINE);
         if (ray == null || ray.blockHit().getType() != HitResult.Type.BLOCK) return;
         LivingEntity partner = partner(player);
         if (partner != null && GadgetRaycast.hitsBeforeBlock(ray, partner)) return;
@@ -82,8 +82,7 @@ public final class MagnetService {
         double sideways = offset.subtract(direction.multiply(along)).lengthSquared();
         if (along < 0 || offset.lengthSquared() > RANGE * RANGE || sideways > radius * radius
                 || !GadgetRaycast.chunksLoaded(world, eye, center)) { release(player); return; }
-        BlockHitResult visibility = world.raycast(new RaycastContext(eye, center, RaycastContext.ShapeType.COLLIDER,
-                RaycastContext.FluidHandling.NONE, player));
+        BlockHitResult visibility = GadgetRaycast.magnetRaycast(world, player, eye, center, RaycastContext.ShapeType.COLLIDER);
         if (visibility.getType() != HitResult.Type.MISS) { release(player); return; }
         if (!locked) {
             LOCKS.put(player.getUuid(), target.getUuid());

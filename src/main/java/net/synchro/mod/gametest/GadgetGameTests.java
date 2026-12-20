@@ -162,4 +162,44 @@ public final class GadgetGameTests implements FabricGameTest {
         });
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE)
+    public void magnetSeesThroughGlassAndBarsButNotStone(TestContext c) {
+        ServerPlayerEntity p = player(c);
+        command(p, "synchro test_dummy");
+        var dummy = SessionManager.find(p.getUuid()).second();
+        Vec3d target = center(c, 2, 2, 7);
+        dummy.setPosition(target.x, target.y - .5, target.z);
+        p.lookAt(EntityAnchor.EYES, dummy.getBoundingBox().getCenter());
+        for (var block : new net.minecraft.block.Block[] {Blocks.GLASS, Blocks.IRON_BARS}) {
+            c.setBlockState(2, 2, 5, block);
+            c.setBlockState(2, 3, 5, block);
+            dummy.setVelocity(Vec3d.ZERO);
+            dummy.fallDistance = 10;
+            MagnetService.release(p);
+            MagnetService.pullTick(p);
+            c.assertTrue(dummy.fallDistance == 0 && dummy.getVelocity().lengthSquared() > 0,
+                    "magnet failed to see target through " + block);
+        }
+        c.setBlockState(2, 2, 5, Blocks.STONE);
+        c.setBlockState(2, 3, 5, Blocks.STONE);
+        dummy.setVelocity(Vec3d.ZERO);
+        MagnetService.pullTick(p);
+        c.assertTrue(dummy.getVelocity().lengthSquared() == 0, "magnet pulled through stone");
+        command(p, "synchro clear_dummy");
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE)
+    public void magnetActivatesLeverThroughGlass(TestContext c) {
+        ServerPlayerEntity p = player(c);
+        c.setBlockState(2, 2, 7, Blocks.STONE);
+        c.setBlockState(2, 3, 7, Blocks.LEVER);
+        c.setBlockState(2, 3, 5, Blocks.GLASS);
+        p.lookAt(EntityAnchor.EYES, center(c, 2, 3, 7));
+        MagnetService.onUse(p);
+        c.assertTrue(c.getBlockState(new BlockPos(2, 3, 7)).get(LeverBlock.POWERED), "lever behind glass not activated");
+        MagnetService.clear(p.getUuid());
+        c.complete();
+    }
+
 }
