@@ -142,7 +142,7 @@ public final class GadgetGameTests implements FabricGameTest {
         c.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE)
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 120)
     public void sharedTotemFromEitherPlayer(TestContext c) {
         ServerPlayerEntity first = player(c);
         ServerPlayerEntity second = player(c);
@@ -151,12 +151,15 @@ public final class GadgetGameTests implements FabricGameTest {
         var session = SessionManager.link(first, second);
         SoulLinkService.initialize(session);
         second.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
-        first.damage(c.getWorld().getDamageSources().generic(), 100);
-        c.assertTrue(first.isAlive() && second.isAlive(), "partner totem did not save players");
-        c.assertTrue(first.getHealth() == 1 && second.getHealth() == 1, "health not shared after totem: " + first.getHealth() + ", " + second.getHealth() + ", pool=" + session.health().current());
-        c.assertTrue(second.getMainHandStack().isEmpty(), "partner totem not consumed");
-        SessionManager.unlink(first.getUuid());
-        c.complete();
+        for (int x = 0; x < 6; x++) for (int z = 0; z < 6; z++) c.setBlockState(x, 1, z, Blocks.STONE);
+        c.runAtTick(80, () -> {
+            c.assertTrue(first.damage(c.getWorld().getDamageSources().generic(), 100), "lethal damage was not accepted");
+            c.assertTrue(first.isAlive() && second.isAlive(), "partner totem did not save players");
+            c.assertTrue(first.getHealth() == 1 && second.getHealth() == 1, "health not shared after totem: " + first.getHealth() + ", " + second.getHealth() + ", pool=" + session.health().current());
+            c.assertTrue(second.getMainHandStack().isEmpty(), "partner totem not consumed");
+            SessionManager.unlink(first.getUuid());
+            c.complete();
+        });
     }
 
 }
