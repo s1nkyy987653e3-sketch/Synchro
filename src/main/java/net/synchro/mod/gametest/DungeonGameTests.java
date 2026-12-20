@@ -804,13 +804,16 @@ public final class DungeonGameTests implements FabricGameTest {
         var commands=a.getServer().getCommandManager(); var source=a.getCommandSource().withLevel(2).withSilent();
         commands.executeWithPrefix(source,"synchro dungeon warp 2");
         var run=DungeonService.find(a);
-        c.assertTrue(run!=null && run.checkpoint==1 && run.session==session && DungeonService.find(b)==run
-                && a.getX()==run.structure.origin.getX()+16.5 && b.getX()==a.getX(),"existing player pair not warped together");
-        commands.executeWithPrefix(source,"synchro dungeon warp boss");
-        c.assertTrue(DungeonService.find(a)==run && run.checkpoint==3 && run.boss!=null,"active pair warp replaced the run or missed boss");
-        DungeonService.leave(a);
-        c.assertTrue(a.getPos().squaredDistanceTo(beforeA)<.001 && b.getPos().squaredDistanceTo(beforeB)<.001,"player return points not preserved");
-        c.complete();
+        c.assertTrue(run!=null && run.session==session && DungeonService.find(b)==run
+                && a.getPos().equals(beforeA) && b.getPos().equals(beforeB),"pair moved during preparation");
+        c.runAtTick(140, () -> {
+            c.assertTrue(run.checkpoint==1 && a.getX()==run.structure.origin.getX()+16.5 && b.getX()==a.getX(),"existing player pair not warped together");
+            commands.executeWithPrefix(source,"synchro dungeon warp boss");
+            c.assertTrue(DungeonService.find(a)==run && run.checkpoint==3 && run.boss!=null,"active pair warp replaced the run or missed boss");
+            DungeonService.leave(a);
+            c.assertTrue(a.getPos().squaredDistanceTo(beforeA)<.001 && b.getPos().squaredDistanceTo(beforeB)<.001,"player return points not preserved");
+            c.complete();
+        });
     }
 
 }
