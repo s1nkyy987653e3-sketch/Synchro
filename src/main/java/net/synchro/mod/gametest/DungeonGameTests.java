@@ -375,4 +375,25 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 150)
+    public void bypassAndKillStillResetDungeon(TestContext c) {
+        ServerPlayerEntity player=c.createMockCreativeServerPlayerInWorld();
+        BlockPos p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        DungeonService.start(player);
+        var run=DungeonService.find(player);
+        c.runAtTick(40, () -> {
+            c.assertTrue(run!=null && run.session!=null,"dummy not ready");
+            var dummy=run.session.second();
+            dummy.damage(run.structure.world.getDamageSources().outOfWorld(),100);
+            c.assertTrue(dummy.isAlive() && player.isAlive() && SessionManager.find(player.getUuid())==run.session,"void bypass damage killed pair");
+            dummy.timeUntilRegen=0;
+            dummy.kill();
+            c.assertTrue(dummy.isAlive() && !dummy.isRemoved() && player.isAlive() && SessionManager.find(player.getUuid())==run.session,"kill operation bypassed dungeon recovery");
+            c.assertTrue(dummy.getHealth()==dummy.getMaxHealth() && player.getHealth()==player.getMaxHealth(),"kill operation did not restore full health");
+            DungeonService.leave(player);
+            c.complete();
+        });
+    }
+
 }
