@@ -25,7 +25,8 @@ jobs:
           ./gradlew runGametest --no-daemon --console=plain 2>&1 | tee gametest.log || {
             python3 - <<'PYLOG'
           from pathlib import Path
-          text = '\n'.join(Path('gametest.log').read_text(errors='replace').splitlines()[-180:])
+          report = Path('build/gametest-results.xml')
+          text = (report.read_text(errors='replace') + '\n' if report.exists() else '') + '\n'.join(Path('gametest.log').read_text(errors='replace').splitlines()[-120:])
           for index in range(0, len(text), 3000):
               part = text[index:index + 3000].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
               print('::error title=GameTest log::' + part)
