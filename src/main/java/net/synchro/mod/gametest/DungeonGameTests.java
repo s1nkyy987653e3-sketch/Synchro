@@ -816,6 +816,33 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 260, batchId = "warp_fresh_one")
+    public void freshWarpOneFromOverworld(TestContext c) { freshWarp(c,0); }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 260, batchId = "warp_fresh_two")
+    public void freshWarpTwoFromOverworld(TestContext c) { freshWarp(c,1); }
+
+    private void freshWarp(TestContext c,int target) {
+        var player=c.createMockCreativeServerPlayerInWorld(); var world=player.getServerWorld();
+        var pos=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
+        var before=player.getPos();
+        player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource().withLevel(2).withSilent(),
+                target==0?"synchro dungeon warp 1":"synchro dungeon warp 2");
+        var run=DungeonService.find(player);
+        c.assertTrue(run!=null && player.getPos().equals(before) && player.getServerWorld()==world,"player moved during preparation");
+        c.runAtTick(140, () -> {
+            var s=run.structure; var session=run.session;
+            c.assertTrue(session!=null && DungeonService.find(player)==run && run.checkpoint==target && run.boss==null,"wrong run or checkpoint");
+            var dummy=session.second(); double x=target==0?2.5:16.5;
+            c.assertTrue(player.getServerWorld()==world && dummy.getWorld()==world
+                    && player.getPos().squaredDistanceTo(s.point(x,1,target==0?4.5:2.5))<.001
+                    && dummy.getPos().squaredDistanceTo(s.point(x,1,target==0?6.5:8.5))<.001,"wrong warp destination");
+            c.assertTrue(s.world.getBlockState(s.lever()).get(LeverBlock.POWERED)==(target==1),"incorrect room mechanism");
+            DungeonService.leave(player); c.complete();
+        });
+    }
+
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 340, batchId = "warp_failure_retry_two")
     public void failedWarpOneThenRoomTwo(TestContext c) { failedWarpRetry(c,1); }
 
