@@ -54,7 +54,7 @@ public final class DummyGameTests implements FabricGameTest {
         dummy.setPosition(dummy.getX(), dummy.getY() + 7.0, dummy.getZ());
         float initial = player.getHealth();
         context.runAtTick(60, () -> {
-            context.assertTrue(dummy.isOnGround(), "dummy did not land");
+            context.assertTrue(dummy.isOnGround(), "dummy did not land: pos=" + dummy.getPos() + " removed=" + dummy.isRemoved() + " hp=" + dummy.getHealth() + " session=" + (SessionManager.find(player.getUuid()) != null));
             context.assertTrue(dummy.getHealth() < initial, "fall did not damage the dummy");
             context.assertTrue(Math.abs(player.getHealth() - dummy.getHealth()) < 0.001f, "fall damage was not mirrored");
             command(player, "synchro clear_dummy");
