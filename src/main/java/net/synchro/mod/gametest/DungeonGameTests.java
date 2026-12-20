@@ -416,19 +416,16 @@ public final class DungeonGameTests implements FabricGameTest {
         // Deliberately unaligned to exercise partially covered chunks at both ends.
         var origin=c.getAbsolutePos(new BlockPos(5,30,7));
         var structure=DungeonGenerator.generate(world,origin);
-        // Runs always have a connected participant. Minecraft separately applies
-        // simulation-distance rules in addition to chunk-loading tickets.
-        var player=c.createMockCreativeServerPlayerInWorld();
-        player.teleport(world,origin.getX()+2.5,origin.getY()+1,origin.getZ()+5.5,0,0);
-        world.getChunkManager().updatePosition(player);
         var manager=((net.synchro.mod.mixin.ServerChunkManagerAccessor)world.getChunkManager()).synchro$getTicketManager();
         var tickets=(net.synchro.mod.mixin.ChunkTicketManagerAccessor)manager;
+        var simulation=(net.synchro.mod.mixin.SimulationDistanceAccessor)tickets.synchro$getSimulationTracker();
         java.util.List<net.minecraft.util.math.ChunkPos> positions=new java.util.ArrayList<>();
         for (int x=origin.getX()>>4;x<=(origin.getX()+DungeonGenerator.LENGTH-1)>>4;x++)
             for (int z=origin.getZ()>>4;z<=(origin.getZ()+DungeonGenerator.WIDTH-1)>>4;z++) {
                 var chunk=new net.minecraft.util.math.ChunkPos(x,z);
                 positions.add(chunk);
                 c.assertTrue(tickets.synchro$getTicketSet(chunk.toLong()).stream().anyMatch(DungeonGenerator::isDungeonTicket),"missing ticket for "+chunk);
+                c.assertTrue(simulation.synchro$getTickets(chunk.toLong()).stream().anyMatch(DungeonGenerator::isDungeonTicket),"missing simulation ticket for "+chunk);
             }
         c.runAtTick(80, () -> {
             for (var chunk:positions) {
@@ -436,8 +433,10 @@ public final class DungeonGameTests implements FabricGameTest {
                 c.assertTrue(world.shouldTickEntity(p),"ticketed chunk does not tick entities: "+chunk);
             }
             structure.cleanup();
-            for (var chunk:positions)
+            for (var chunk:positions) {
                 c.assertTrue(tickets.synchro$getTicketSet(chunk.toLong()).stream().noneMatch(DungeonGenerator::isDungeonTicket),"ticket leaked at "+chunk);
+                c.assertTrue(simulation.synchro$getTickets(chunk.toLong()).stream().noneMatch(DungeonGenerator::isDungeonTicket),"simulation ticket leaked at "+chunk);
+            }
             c.complete();
         });
     }
