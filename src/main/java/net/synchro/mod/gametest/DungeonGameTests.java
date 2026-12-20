@@ -60,6 +60,8 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost during first recovery");
         player.setPosition(s.point(8.5,5,6.5));
         player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES, Vec3d.ofCenter(s.lever()));
+        var ray = net.synchro.mod.gadget.GadgetRaycast.castMagnet(player,18,net.minecraft.world.RaycastContext.ShapeType.OUTLINE);
+        c.assertTrue(ray != null && ray.blockHit().getBlockPos().equals(s.lever()), "magnet ray missed lever: " + (ray==null?"unloaded":ray.blockHit().getBlockPos()+" "+s.world.getBlockState(ray.blockHit().getBlockPos())) + " aim="+player.getRotationVec(1));
         net.synchro.mod.gadget.MagnetService.onUse(player);
         c.assertTrue(s.world.getBlockState(s.lever()).get(LeverBlock.POWERED), "magnet cannot activate generated caged lever");
         DungeonService.tick(player.getServer());
@@ -95,6 +97,7 @@ public final class DungeonGameTests implements FabricGameTest {
         var dummy=run.session.second();
         c.runAtTick(30, () -> {
             player.teleport(s.world,s.origin.getX()+18.5,s.origin.getY()+5,s.origin.getZ()+4.5,-90,-4);
+            player.setYaw(-90); player.setPitch(-4);
             player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
             dummy.requestTeleport(s.origin.getX()+17.5,s.origin.getY()+5,s.origin.getZ()+4.5);
             c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"could not pick up dummy on launch platform");
