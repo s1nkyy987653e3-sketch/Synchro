@@ -1,10 +1,12 @@
 package net.synchro.mod.soul;
 
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
+import net.synchro.mod.entity.SynchroDummyEntity;
 import net.synchro.mod.network.SoulStatePayload;
 import net.synchro.mod.session.SessionManager;
 import net.synchro.mod.session.SessionManager.Session;
@@ -13,14 +15,14 @@ import net.synchro.mod.session.SessionManager.Session;
 public final class SoulLinkService {
     private SoulLinkService() {}
 
-    public static void initialize(Session session, ServerPlayerEntity first, ServerPlayerEntity second) {
-        first.setHealth(session.health().current());
-        second.setHealth(session.health().current());
-        send(first, session.health().current());
-        send(second, session.health().current());
+    public static void initialize(Session session) {
+        session.first().setHealth(session.health().current());
+        session.second().setHealth(session.health().current());
+        send(session.first(), session.health().current());
+        if (session.second() instanceof ServerPlayerEntity player) send(player, session.health().current());
     }
 
-    public static void afterDamage(ServerPlayerEntity actor, float before, DamageSource source) {
+    public static void afterDamage(LivingEntity actor, float before, DamageSource source) {
         Session session = SessionManager.find(actor.getUuid());
         if (session == null) return;
         float loss = Math.max(0.0f, before - actor.getHealth());
@@ -29,7 +31,7 @@ public final class SoulLinkService {
         synchronize(actor, session, source);
     }
 
-    public static void afterHealing(ServerPlayerEntity actor, float before) {
+    public static void afterHealing(LivingEntity actor, float before) {
         Session session = SessionManager.find(actor.getUuid());
         if (session == null) return;
         float gain = Math.max(0.0f, actor.getHealth() - before);
@@ -38,11 +40,9 @@ public final class SoulLinkService {
         synchronize(actor, session, null);
     }
 
-    private static void synchronize(ServerPlayerEntity actor, Session session, DamageSource source) {
-        MinecraftServer server = actor.getServer();
-        if (server == null) return;
-        ServerPlayerEntity partner = server.getPlayerManager().getPlayer(session.partner(actor.getUuid()));
-        if (partner == null) {
+    private static void synchronize(LivingEntity actor, Session session, DamageSource source) {
+        LivingEntity partner = session.partner(actor.getUuid());
+        if (partner.isRemoved()) {
             SessionManager.unlink(actor.getUuid());
             return;
         }
@@ -50,26 +50,26 @@ public final class SoulLinkService {
         boolean partnerWasAlive = partner.isAlive();
         actor.setHealth(health);
         partner.setHealth(health);
-        send(actor, health);
-        send(partner, health);
+        if (actor instanceof ServerPlayerEntity player) send(player, health);
+        if (partner instanceof ServerPlayerEntity player) send(player, health);
         if (health <= 0.0f && source != null) {
-            // Break the link before invoking death callbacks, which may invoke arbitrary mod code.
+            // Remove entries first; callbacks from discarding the dummy cannot recurse.
             SessionManager.unlink(actor.getUuid());
-            if (partnerWasAlive) {
-                partner.onDeath(source);
-            }
+            // A dummy is discarded as part of unlink. Do not award loot or call death on it.
+            if (partnerWasAlive && !(partner instanceof SynchroDummyEntity)) partner.onDeath(source);
         }
     }
 
     public static void disconnect(ServerPlayerEntity player, MinecraftServer server) {
-        Session session = SessionManager.unlink(player.getUuid());
+        Session session = SessionManager.find(player.getUuid());
         if (session == null) return;
-        ServerPlayerEntity partner = server.getPlayerManager().getPlayer(session.partner(player.getUuid()));
-        if (partner != null) partner.sendMessage(Text.literal("Связь разорвана: напарник отключился."), false);
+        LivingEntity partner = session.partner(player.getUuid());
+        SessionManager.unlink(player.getUuid());
+        if (partner instanceof ServerPlayerEntity other) other.sendMessage(Text.literal("Связь разорвана: напарник отключился."), false);
     }
 
     private static void send(ServerPlayerEntity player, float health) {
-        if (ServerPlayNetworking.canSend(player, SoulStatePayload.ID)) {
+        if (player.networkHandler != null && ServerPlayNetworking.canSend(player, SoulStatePayload.ID)) {
             ServerPlayNetworking.send(player, new SoulStatePayload(health, player.getHungerManager().getFoodLevel()));
         }
     }

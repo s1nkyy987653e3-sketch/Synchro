@@ -11,6 +11,9 @@
     ],
     "client": [
       "net.synchro.mod.client.SynchroClient"
+    ],
+    "fabric-gametest": [
+      "net.synchro.mod.gametest.DummyGameTests"
     ]
   },
   "mixins": [

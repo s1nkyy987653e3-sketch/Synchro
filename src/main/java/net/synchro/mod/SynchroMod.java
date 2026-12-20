@@ -5,6 +5,12 @@ import static net.minecraft.server.command.CommandManager.literal;
 import com.mojang.brigadier.Command;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.synchro.mod.entity.DummyService;
+import net.synchro.mod.entity.SynchroDummyEntity;
+import net.synchro.mod.entity.SynchroEntities;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -19,11 +25,22 @@ import net.synchro.mod.soul.SoulLinkService;
 public final class SynchroMod implements ModInitializer {
     @Override
     public void onInitialize() {
+        SynchroEntities.register();
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, world) -> {
+            if (entity instanceof SynchroDummyEntity) SessionManager.unlinkOnUnload(entity.getUuid());
+        });
+        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
+            var session = SessionManager.find(player.getUuid());
+            if (session != null && session.second() instanceof SynchroDummyEntity) SessionManager.unlink(player.getUuid());
+        });
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> SessionManager.unlink(oldPlayer.getUuid()));
         PayloadTypeRegistry.playS2C().register(SoulStatePayload.ID, SoulStatePayload.CODEC);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SoulLinkService.disconnect(handler.player, server));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> SessionManager.clear());
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(literal("synchro").requires(source -> source.hasPermissionLevel(2))
+                        .then(literal("test_dummy").executes(ctx -> createDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
+                        .then(literal("clear_dummy").executes(ctx -> clearDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("link").then(argument("player1", EntityArgumentType.player())
                                 .then(argument("player2", EntityArgumentType.player())
                                         .executes(ctx -> link(ctx.getSource(), EntityArgumentType.getPlayer(ctx, "player1"),
@@ -37,7 +54,7 @@ public final class SynchroMod implements ModInitializer {
     private static int link(ServerCommandSource source, ServerPlayerEntity first, ServerPlayerEntity second) {
         try {
             var session = SessionManager.link(first, second);
-            SoulLinkService.initialize(session, first, second);
+            SoulLinkService.initialize(session);
             source.sendFeedback(() -> Text.literal("Связь создана: " + first.getName().getString() + " и " + second.getName().getString()), true);
             return Command.SINGLE_SUCCESS;
         } catch (IllegalArgumentException e) {
@@ -54,4 +71,24 @@ public final class SynchroMod implements ModInitializer {
         source.sendFeedback(() -> Text.literal("Связь разорвана."), true);
         return Command.SINGLE_SUCCESS;
     }
+    private static int createDummy(ServerCommandSource source, ServerPlayerEntity player) {
+        try {
+            DummyService.create(player);
+            source.sendFeedback(() -> Text.literal("Тестовый манекен создан и связан с вами."), false);
+            return Command.SINGLE_SUCCESS;
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            source.sendError(Text.literal(e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int clearDummy(ServerCommandSource source, ServerPlayerEntity player) {
+        if (!DummyService.clear(player)) {
+            source.sendError(Text.literal("У вас нет связанного тестового манекена."));
+            return 0;
+        }
+        source.sendFeedback(() -> Text.literal("Манекен удалён, связь разорвана."), false);
+        return Command.SINGLE_SUCCESS;
+    }
+
 }
