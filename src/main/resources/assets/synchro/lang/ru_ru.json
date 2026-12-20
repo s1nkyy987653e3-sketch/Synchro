@@ -1,3 +1,8 @@
 {
-  "entity.synchro.dummy": "Тестовый манекен"
+  "entity.synchro.dummy": "Тестовый манекен",
+  "item.synchro.kinetic_magnet": "Кинетический магнит",
+  "item.synchro.energy_grapple": "Энергетический крюк",
+  "message.synchro.gadgets_given": "Гаджеты выданы",
+  "message.synchro.grapple_attached": "Крюк зацеплен",
+  "message.synchro.grapple_detached": "Крюк отсоединён"
 }

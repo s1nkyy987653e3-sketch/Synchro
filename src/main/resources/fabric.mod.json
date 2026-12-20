@@ -14,7 +14,8 @@
     ],
     "fabric-gametest": [
       "net.synchro.mod.gametest.DummyGameTests",
-      "net.synchro.mod.gametest.CarryGameTests"
+      "net.synchro.mod.gametest.CarryGameTests",
+      "net.synchro.mod.gametest.GadgetGameTests"
     ]
   },
   "mixins": [

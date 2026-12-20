@@ -6,6 +6,12 @@ import com.mojang.brigadier.Command;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.item.ItemStack;
+import net.synchro.mod.item.SynchroItems;
+import net.synchro.mod.gadget.GadgetInteractions;
+import net.synchro.mod.gadget.GrappleService;
+import net.synchro.mod.gadget.MagnetService;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -35,24 +41,35 @@ public final class SynchroMod implements ModInitializer {
     @Override
     public void onInitialize() {
         SynchroEntities.register();
+        SynchroItems.register();
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, world) -> {
             if (entity instanceof SynchroDummyEntity) SessionManager.unlinkOnUnload(entity.getUuid());
         });
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
+            GrappleService.clear(player);
+            MagnetService.clear(player.getUuid());
             var session = SessionManager.find(player.getUuid());
             if (session != null) {
                 SessionManager.unlink(player.getUuid());
             }
         });
-        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> SessionManager.unlink(oldPlayer.getUuid()));
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+            GrappleService.clear(oldPlayer);
+            MagnetService.clear(oldPlayer.getUuid());
+            SessionManager.unlink(oldPlayer.getUuid());
+        });
         PayloadTypeRegistry.playS2C().register(SoulStatePayload.ID, SoulStatePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(CarryStatePayload.ID, CarryStatePayload.CODEC);
         PayloadTypeRegistry.playC2S().register(ThrowRequestPayload.ID, ThrowRequestPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(ThrowRequestPayload.ID,
                 (payload, context) -> CarryService.throwPassenger(context.player(), payload));
         ServerTickEvents.END_SERVER_TICK.register(CarryService::tick);
+        ServerTickEvents.END_SERVER_TICK.register(GrappleService::tick);
+        UseBlockCallback.EVENT.register((player, world, hand, hit) -> GadgetInteractions.use(player, world, hand));
         EntityTrackingEvents.START_TRACKING.register(CarryService::onTracking);
         UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+            ActionResult gadget = GadgetInteractions.use(player, world, hand);
+            if (gadget != ActionResult.PASS) return gadget;
             if (!(entity instanceof LivingEntity target) || hand != net.minecraft.util.Hand.MAIN_HAND || !player.getMainHandStack().isEmpty()) return ActionResult.PASS;
             if (world.isClient) return ActionResult.PASS;
             if (!(player instanceof ServerPlayerEntity serverPlayer)) return ActionResult.PASS;
@@ -60,10 +77,19 @@ public final class SynchroMod implements ModInitializer {
             if (session == null || session.partner(serverPlayer.getUuid()) != target) return ActionResult.PASS;
             return CarryService.pickup(serverPlayer, target, hand) ? ActionResult.SUCCESS : ActionResult.FAIL;
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SoulLinkService.disconnect(handler.player, server));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> SessionManager.clear());
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            GrappleService.clear(handler.player);
+            MagnetService.clear(handler.player.getUuid());
+            SoulLinkService.disconnect(handler.player, server);
+        });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            GrappleService.clearAll();
+            MagnetService.clearAll();
+            SessionManager.clear();
+        });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(literal("synchro").requires(source -> source.hasPermissionLevel(2))
+                        .then(literal("give_gadgets").executes(ctx -> giveGadgets(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("test_dummy").executes(ctx -> createDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("clear_dummy").executes(ctx -> clearDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("link").then(argument("player1", EntityArgumentType.player())
@@ -113,6 +139,13 @@ public final class SynchroMod implements ModInitializer {
             return 0;
         }
         source.sendFeedback(() -> Text.literal("Манекен удалён, связь разорвана."), false);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int giveGadgets(ServerCommandSource source, ServerPlayerEntity player) {
+        player.getInventory().offerOrDrop(new ItemStack(SynchroItems.MAGNET));
+        player.getInventory().offerOrDrop(new ItemStack(SynchroItems.GRAPPLE));
+        source.sendFeedback(() -> Text.translatable("message.synchro.gadgets_given"), false);
         return Command.SINGLE_SUCCESS;
     }
 

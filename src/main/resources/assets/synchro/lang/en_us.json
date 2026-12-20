@@ -1,3 +1,8 @@
 {
-  "entity.synchro.dummy": "Test Dummy"
+  "entity.synchro.dummy": "Test Dummy",
+  "item.synchro.kinetic_magnet": "Kinetic Magnet",
+  "item.synchro.energy_grapple": "Energy Grapple",
+  "message.synchro.gadgets_given": "Gadgets given",
+  "message.synchro.grapple_attached": "Grapple attached",
+  "message.synchro.grapple_detached": "Grapple detached"
 }
