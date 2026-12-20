@@ -950,9 +950,9 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(arena!=null && dummy!=null && run.checkpoint==DungeonStage.ROOM_THREE
                     && arena.wave()==1 && arena.enemies().stream().filter(e -> e.isAlive()).count()==2,
                     "solo arena or first wave missing");
-            c.assertTrue(player.getPos().squaredDistanceTo(run.checkpoint.recoveryFirst(run.structure))<.001
-                    && dummy.getPos().squaredDistanceTo(run.checkpoint.recoverySecond(run.structure))<.001,
-                    "arena checkpoint positions incorrect");
+            var arenaBounds=new net.minecraft.util.math.Box(arena.point(1,0,1),arena.point(16,9,16));
+            c.assertTrue(arenaBounds.contains(player.getPos()) && arenaBounds.contains(dummy.getPos()),
+                    "participants did not arrive inside arena: "+player.getPos()+" / "+dummy.getPos());
             var old=arena.enemies();
             commands.executeWithPrefix(source,"synchro dungeon warp 3");
             c.runAtTick(160, () -> {
@@ -962,7 +962,10 @@ public final class DungeonGameTests implements FabricGameTest {
                 var beforeReset=arena.enemies();
                 DungeonService.recover(run);
                 c.assertTrue(beforeReset.stream().allMatch(e -> e.isRemoved()) && arena.wave()==1
-                        && arena.enemies().stream().filter(e -> e.isAlive()).count()==2,"checkpoint reset did not restart wave safely");
+                        && arena.enemies().stream().filter(e -> e.isAlive()).count()==2
+                        && player.getPos().squaredDistanceTo(run.checkpoint.recoveryFirst(run.structure))<.001
+                        && dummy.getPos().squaredDistanceTo(run.checkpoint.recoverySecond(run.structure))<.001,
+                        "checkpoint reset did not restore pair and restart wave safely");
                 for (var enemy:arena.enemies()) if (enemy.isAlive()) enemy.damage(world.getDamageSources().playerAttack(player),100);
             });
             c.runAtTick(170, () -> {
@@ -982,6 +985,33 @@ public final class DungeonGameTests implements FabricGameTest {
                         && DungeonService.find(player)==null && player.getPos().squaredDistanceTo(original)<.001,
                         "arena leave leaked blocks, enemies, run, or return");
                 c.complete();
+            });
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 250, batchId = "trap_gadgets")
+    public void trapTargetsRespondToMagnetAndGrapple(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld(); var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource().withLevel(2).withSilent(),"synchro dungeon warp 3");
+        var run=DungeonService.find(player);
+        c.runAtTick(100, () -> {
+            var arena=run.trapArena;
+            c.assertTrue(arena!=null && run.checkpoint==DungeonStage.ROOM_THREE && !arena.enemies().isEmpty(),"arena not ready");
+            var enemy=arena.enemies().get(0); enemy.setAiDisabled(true);
+            var at=arena.point(9.5,1,9.5); enemy.refreshPositionAndAngles(at.x,at.y,at.z,0,0);
+            var playerAt=arena.point(5.5,1,5.5); player.teleport(c.getWorld(),playerAt.x,playerAt.y,playerAt.z,0,0);
+            player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,Vec3d.ofCenter(arena.pos(8,1,8)));
+            float before=enemy.getHealth(); net.synchro.mod.gadget.MagnetService.onUse(player);
+            c.assertTrue(enemy.getHealth()<before,"magnet target did not damage arena enemy");
+            c.runAtTick(125, () -> {
+                enemy.refreshPositionAndAngles(at.x,at.y,at.z,0,0); enemy.setHealth(8); enemy.timeUntilRegen=0;
+                player.teleport(c.getWorld(),playerAt.x,playerAt.y,playerAt.z,0,0);
+                player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,Vec3d.ofCenter(arena.pos(8,8,8)));
+                player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,new net.minecraft.item.ItemStack(net.synchro.mod.item.SynchroItems.GRAPPLE));
+                c.assertTrue(net.synchro.mod.gadget.GrappleService.toggle(player,net.minecraft.util.Hand.MAIN_HAND),"grapple target not activated");
+                c.assertTrue(!enemy.isAlive(),"grapple trap did not damage arena enemy");
+                DungeonService.leave(player); c.complete();
             });
         });
     }
