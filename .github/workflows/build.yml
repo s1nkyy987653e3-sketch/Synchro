@@ -68,15 +68,16 @@ jobs:
       - name: Verify release jar
         run: |
           set -eu
-          jarfile=build/libs/synchro-0.1.0-dev.jar
+          jarfile=build/libs/synchro-0.2.0-dev.jar
           test -f "$jarfile"
           jar tf "$jarfile" | grep -Fx 'fabric.mod.json'
           jar tf "$jarfile" | grep -Fx 'synchro.mixins.json'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/SynchroMod.class'
+          jar tf "$jarfile" | grep -Fx 'net/synchro/mod/entity/SynchroDummyEntity.class'
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
         with:
           name: synchro-fabric-1.21.1
-          path: build/libs/synchro-0.1.0-dev.jar
+          path: build/libs/synchro-0.2.0-dev.jar
           if-no-files-found: error
           retention-days: 30
