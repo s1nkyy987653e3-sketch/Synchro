@@ -1117,8 +1117,11 @@ public final class DungeonGameTests implements FabricGameTest {
                 c.assertTrue(run.raftTrial==holder[0] && run.session.second()==partner[0] && !raft.gateOpen(true) && !raft.gateOpen(false),
                         "repeat warp duplicated raft or failed to reset gates");
                 var start=raft.pos(4,0,4); var end=raft.pos(31,0,4);
+                var changed=raft.pos(1,-5,1);
+                c.getWorld().setBlockState(changed,Blocks.DIAMOND_BLOCK.getDefaultState());
                 DungeonService.leave(player);
-                c.assertTrue(c.getWorld().getBlockState(start).isAir() && c.getWorld().getBlockState(end).isAir()
+                c.assertTrue(c.getWorld().getBlockState(changed).isOf(Blocks.DIAMOND_BLOCK)
+                        && c.getWorld().getBlockState(start).isAir() && c.getWorld().getBlockState(end).isAir()
                         && DungeonService.find(player)==null && player.getPos().squaredDistanceTo(original)<.001,"raft cleanup or return failed");
                 phase[0]=4; c.complete();
             }
@@ -1160,6 +1163,27 @@ public final class DungeonGameTests implements FabricGameTest {
             }
         });
     }
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 400, batchId = "raft_occupied")
+    public void occupiedRaftAreaLeavesWorldAndSessionUnchanged(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld(); var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        var commands=player.getServer().getCommandManager(); var source=player.getCommandSource().withLevel(2).withSilent();
+        commands.executeWithPrefix(source,"synchro dungeon warp 1"); var run=DungeonService.find(player);
+        c.runAtEveryTick(() -> {
+            if (run.session==null || run.checkpoint!=DungeonStage.ROOM_ONE) return;
+            var dummy=run.session.second(); var before=player.getPos();
+            var occupied=run.structure.origin.add(5,0,53);
+            c.getWorld().setBlockState(occupied,Blocks.DIAMOND_BLOCK.getDefaultState());
+            commands.executeWithPrefix(source,"synchro dungeon warp 4");
+            c.assertTrue(DungeonService.find(player)==run && run.raftTrial==null && run.session.second()==dummy
+                    && player.getPos().equals(before) && c.getWorld().getBlockState(occupied).isOf(Blocks.DIAMOND_BLOCK),
+                    "occupied raft area changed world or active session");
+            DungeonService.leave(player);
+            c.assertTrue(c.getWorld().getBlockState(occupied).isOf(Blocks.DIAMOND_BLOCK),"cleanup removed foreign block");
+            c.getWorld().setBlockState(occupied,Blocks.AIR.getDefaultState()); c.complete();
+        });
+    }
+
     private static String raftChunkStatus(DungeonService.Run run) {
         var w=run.structure.world; var origin=run.structure.origin; var text=new StringBuilder();
         for (int x=origin.getX()>>4;x<=(origin.getX()+38)>>4;x++)
