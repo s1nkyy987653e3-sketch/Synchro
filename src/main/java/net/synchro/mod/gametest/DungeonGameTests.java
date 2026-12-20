@@ -1056,4 +1056,29 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200, batchId = "trap_death_and_fall")
+    public void trapArenaLethalDummyDamageAndFallResetPair(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld(); var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource().withLevel(2).withSilent(),"synchro dungeon warp 3");
+        var run=DungeonService.find(player);
+        c.runAtTick(80, () -> {
+            c.assertTrue(run.session!=null && run.checkpoint==DungeonStage.ROOM_THREE && run.trapArena!=null,"arena not ready");
+            var dummy=run.session.second(); var arena=run.trapArena; var firstWave=arena.enemies();
+            dummy.damage(c.getWorld().getDamageSources().inWall(),100);
+            c.assertTrue(dummy.isAlive() && player.isAlive() && SessionManager.find(player.getUuid())==run.session
+                    && firstWave.stream().allMatch(e -> e.isRemoved()) && arena.wave()==1
+                    && player.getPos().squaredDistanceTo(run.checkpoint.recoveryFirst(run.structure))<.001
+                    && dummy.getPos().squaredDistanceTo(run.checkpoint.recoverySecond(run.structure))<.001,
+                    "lethal damage did not reset arena and pair");
+            var secondWave=arena.enemies();
+            dummy.requestTeleport(dummy.getX(),run.structure.origin.getY()-4,dummy.getZ());
+            DungeonService.tick(player.getServer());
+            c.assertTrue(secondWave.stream().allMatch(e -> e.isRemoved()) && arena.wave()==1
+                    && dummy.getPos().squaredDistanceTo(run.checkpoint.recoverySecond(run.structure))<.001
+                    && SessionManager.find(player.getUuid())==run.session,"fall did not reset arena and preserve link");
+            DungeonService.leave(player); c.complete();
+        });
+    }
+
 }
