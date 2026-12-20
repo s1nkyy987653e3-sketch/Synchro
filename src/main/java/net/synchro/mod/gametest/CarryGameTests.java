@@ -84,7 +84,9 @@ public final class CarryGameTests implements FabricGameTest {
     public void passengersAreSentToCarrierAndObserver(TestContext context) {
         ServerPlayerEntity player = setup(context);
         ServerPlayerEntity observer = context.createMockCreativeServerPlayerInWorld();
-        observer.refreshPositionAndAngles(player.getX() - 2, player.getY(), player.getZ(), 0, 0);
+        observer.teleport(context.getWorld(), player.getX() - 2, player.getY(), player.getZ(), 0, 0);
+        context.getWorld().getChunkManager().updatePosition(player);
+        context.getWorld().getChunkManager().updatePosition(observer);
         EmbeddedChannel carrierChannel = connectionChannel(player);
         EmbeddedChannel observerChannel = connectionChannel(observer);
         Capture carrierPackets = new Capture();
