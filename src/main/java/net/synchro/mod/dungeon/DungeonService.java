@@ -157,8 +157,11 @@ public final class DungeonService {
         if (run.oldDummyPosition!=null && run.originalPartner instanceof SynchroDummyEntity dummy
                 && !dummy.isRemoved() && dummy.isAlive() && dummy.getWorld()==run.structure.world) {
             Vec3d p=run.oldDummyPosition;
-            dummy.teleport(run.structure.world,p.x,p.y,p.z,Set.of(),dummy.getYaw(),dummy.getPitch());
-            dummy.setVelocity(Vec3d.ZERO); dummy.fallDistance=0;
+            if (dummy.teleport(run.structure.world,p.x,p.y,p.z,Set.of(),dummy.getYaw(),dummy.getPitch())) {
+                dummy.setVelocity(Vec3d.ZERO); dummy.velocityModified=true; dummy.fallDistance=0;
+                if (!net.synchro.mod.tracking.TrackerSync.synchronizeNow(run.structure.world,dummy))
+                    ThrowTracking.request(dummy);
+            }
         }
         releaseSource(run);
         for (var entry:run.returns.entrySet()) {
@@ -169,6 +172,7 @@ public final class DungeonService {
             if (p!=null && p.isAlive() && !p.isRemoved()) {
                 ReturnPoint r=entry.getValue();
                 p.teleport(r.world(),r.pos().x,r.pos().y,r.pos().z,r.yaw(),r.pitch());
+                r.world().getChunkManager().updatePosition(p);
                 p.setVelocity(Vec3d.ZERO); p.fallDistance=0;
                 for (String tag:new ArrayList<>(p.getCommandTags())) if (tag.startsWith(TAG)) p.removeCommandTag(tag);
             }
