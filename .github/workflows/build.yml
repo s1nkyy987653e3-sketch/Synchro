@@ -28,27 +28,6 @@ jobs:
           PYBUILD
             exit 1
           }
-      - name: Inspect vanilla damage packet handling
-        run: |
-          python3 - <<'PYCODE'
-          import glob, subprocess, zipfile, re
-          candidates = glob.glob('/home/runner/.gradle/caches/fabric-loom/**/*.jar', recursive=True)
-          for jar in candidates:
-              try:
-                  with zipfile.ZipFile(jar) as f:
-                      if 'net/minecraft/client/network/ClientPlayNetworkHandler.class' not in f.namelist() or 'net/minecraft/entity/LivingEntity.class' not in f.namelist(): continue
-                  for cls, name in [('net.minecraft.client.network.ClientPlayNetworkHandler','onEntityDamage'),('net.minecraft.entity.LivingEntity','onDamaged')]:
-                      out = subprocess.check_output(['javap','-p','-c','-classpath',jar,cls], text=True)
-                      start = out.find(' '+name+'(')
-                      if start >= 0:
-                          start = out.rfind('\n', 0, start)
-                          match = re.search(r'\n  (?:public|protected|private|static) ', out[start + 2:])
-                          end = start + 2 + match.start() if match else len(out)
-                          text = out[start:end]
-                          print('::notice title=Vanilla bytecode::' + text.replace('%','%25').replace('\n','%0A'))
-                  break
-              except (OSError, zipfile.BadZipFile): pass
-          PYCODE
       - name: Run dummy GameTests
         timeout-minutes: 5
         run: |
@@ -68,7 +47,7 @@ jobs:
           import xml.etree.ElementTree as ET
           root = ET.parse('build/gametest-results.xml').getroot()
           cases = root.findall('.//testcase')
-          if len(cases) < 4 or any(case.find('failure') is not None or case.find('error') is not None for case in cases):
+          if len(cases) < 5 or any(case.find('failure') is not None or case.find('error') is not None for case in cases):
               raise SystemExit('GameTests did not all pass')
           print(f'{len(cases)} GameTests passed')
           PYTEST
@@ -99,16 +78,18 @@ jobs:
       - name: Verify release jar
         run: |
           set -eu
-          jarfile=build/libs/synchro-0.2.0-dev.jar
+          jarfile=build/libs/synchro-0.3.0-dev.jar
           test -f "$jarfile"
           jar tf "$jarfile" | grep -Fx 'fabric.mod.json'
           jar tf "$jarfile" | grep -Fx 'synchro.mixins.json'
+          jar tf "$jarfile" | grep -Fx 'synchro.client.mixins.json'
+          jar tf "$jarfile" | grep -Fx 'net/synchro/mod/carry/CarryService.class'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/SynchroMod.class'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/entity/SynchroDummyEntity.class'
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
         with:
           name: synchro-fabric-1.21.1
-          path: build/libs/synchro-0.2.0-dev.jar
+          path: build/libs/synchro-0.3.0-dev.jar
           if-no-files-found: error
           retention-days: 30

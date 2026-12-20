@@ -27,6 +27,7 @@ import net.synchro.mod.session.SessionManager.Session;
 /** Server-thread confined. One unique token per mount prevents stale throw requests. */
 public final class CarryService {
     private static final Map<UUID, Carry> CARRIES = new HashMap<>();
+    private static final Map<UUID, Long> LAST_ATTEMPT = new HashMap<>();
     private static long nextToken;
     private static final double MAX_REACH_SQUARED = 9.0;
     private CarryService() {}
@@ -62,6 +63,10 @@ public final class CarryService {
         Carry carry = find(carrier);
         if (!valid(carry) || carry.token() != request.token() || carry.passenger().getId() != request.passengerId()
                 || carrier.isSpectator() || carrier.isSneaking()) return false;
+        long tick = carrier.getServerWorld().getTime();
+        Long last = LAST_ATTEMPT.get(carrier.getUuid());
+        if (last != null && tick - last < 4) return false;
+        LAST_ATTEMPT.put(carrier.getUuid(), tick);
         Vec3d look = carrier.getRotationVec(1.0f);
         Vec3d horizontal = new Vec3d(look.x, 0, look.z).normalize();
         if (horizontal.lengthSquared() < 1.0e-6) horizontal = new Vec3d(0, 0, 1);
@@ -114,6 +119,7 @@ public final class CarryService {
 
     private static void end(Carry carry, Vec3d release) {
         if (!CARRIES.remove(carry.carrier().getUuid(), carry)) return;
+        LAST_ATTEMPT.remove(carry.carrier().getUuid());
         if (carry.passenger().getVehicle() == carry.carrier()) {
             carry.passenger().stopRiding();
             if (release != null && !carry.passenger().isRemoved()) carry.passenger().requestTeleport(release.x, release.y, release.z);

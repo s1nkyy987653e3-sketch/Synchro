@@ -33,6 +33,7 @@ public final class DummyGameTests implements FabricGameTest {
         ServerPlayerEntity player = playerAt(context, 2, 2, 2);
         command(player, "synchro test_dummy");
         SynchroDummyEntity dummy = linkedDummy(context, player);
+        context.assertTrue(!dummy.isSilent(), "dummy hurt sound is muted");
         float initial = player.getHealth();
         dummy.damage(context.getWorld().getDamageSources().playerAttack(player), 4.0f);
         context.assertTrue(player.getHealth() < initial, "player did not receive mirrored damage");

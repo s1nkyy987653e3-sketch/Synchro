@@ -41,8 +41,7 @@ public final class SynchroMod implements ModInitializer {
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
             var session = SessionManager.find(player.getUuid());
             if (session != null) {
-                CarryService.releaseSession(session);
-                if (session.second() instanceof SynchroDummyEntity) SessionManager.unlink(player.getUuid());
+                SessionManager.unlink(player.getUuid());
             }
         });
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> SessionManager.unlink(oldPlayer.getUuid()));
