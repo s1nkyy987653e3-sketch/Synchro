@@ -76,6 +76,22 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(w.getBlockState(s.pos(25,7,4)).isOf(Blocks.GLASS),"missing glass divider");
         c.assertTrue(w.getBlockState(s.pos(30,0,5)).isAir(),"pit was filled");
         c.assertTrue(w.getBlockState(s.pos(30,-5,5)).isOf(Blocks.BLACK_CONCRETE),"pit bottom is missing");
+        for (int y=-5;y<0;y++) {
+            for (int x=26;x<=33;x++) for (int z:new int[]{0,10})
+                c.assertTrue(w.getBlockState(s.pos(x,y,z)).isOf(Blocks.BLACK_CONCRETE),"pit side wall has a gap");
+            for (int z=1;z<=9;z++) for (int x:new int[]{25,34})
+                c.assertTrue(w.getBlockState(s.pos(x,y,z)).isOf(Blocks.BLACK_CONCRETE),"pit end wall has a gap");
+        }
+        for (int x=26;x<=33;x++) for (int z=1;z<=9;z++) for (int y=-4;y<=-3;y++)
+            c.assertTrue(w.getBlockState(s.pos(x,y,z)).isAir(),"falling shaft was filled");
+        Vec3d[] directions={new Vec3d(1,0,0),new Vec3d(-1,0,0),new Vec3d(0,0,1),new Vec3d(0,0,-1),new Vec3d(0,-1,0)};
+        for (double x:new double[]{26.5,30.5,33.5}) for (double z:new double[]{1.5,5.5,9.5}) for (var direction:directions) {
+            Vec3d from=s.point(x,-3.5,z);
+            var hit=w.raycast(new net.minecraft.world.RaycastContext(from,from.add(direction.multiply(20)),
+                    net.minecraft.world.RaycastContext.ShapeType.COLLIDER,net.minecraft.world.RaycastContext.FluidHandling.NONE,
+                    net.minecraft.block.ShapeContext.absent()));
+            c.assertTrue(hit.getType()==net.minecraft.util.hit.HitResult.Type.BLOCK && w.getBlockState(hit.getBlockPos()).isOf(Blocks.BLACK_CONCRETE),"open sightline below pit: "+from+" / "+direction);
+        }
         c.assertTrue(w.getBlockState(s.plate()).isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE),"plate missing");
         c.assertTrue(w.getBlockState(s.pos(50,0,8)).isOf(Blocks.STONE_BRICKS),"arena floor missing");
         c.assertTrue(w.getBlockState(s.pos(4,0,1)).isOf(Blocks.SEA_LANTERN)
@@ -714,6 +730,87 @@ public final class DungeonGameTests implements FabricGameTest {
             DungeonService.leave(player);
             c.complete();
         });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 260, batchId = "warp_create_new")
+    public void warpCreatesOneDungeonAndDummyFromOverworld(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld();
+        var pos=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
+        var original=player.getPos();
+        var commands=player.getServer().getCommandManager(); var source=player.getCommandSource().withLevel(2).withSilent();
+        commands.executeWithPrefix(source,"synchro dungeon warp boss");
+        var cancelled=DungeonService.find(player);
+        c.assertTrue(cancelled!=null && cancelled.session==null,"warp did not start asynchronous preparation");
+        commands.executeWithPrefix(source,"synchro dungeon warp 1");
+        c.assertTrue(DungeonService.find(player)==cancelled,"pending warp created a second dungeon");
+        DungeonService.leave(player);
+        c.assertTrue(DungeonService.find(player)==null && player.getPos().squaredDistanceTo(original)<.001,"cancelling pending warp did not roll back");
+        commands.executeWithPrefix(source,"synchro dungeon warp boss");
+        var run=DungeonService.find(player);
+        c.assertTrue(run!=null && run!=cancelled,"warp did not start a fresh run after cancellation");
+        commands.executeWithPrefix(source,"synchro dungeon warp boss");
+        c.assertTrue(DungeonService.find(player)==run,"repeated pending warp created a second run");
+        c.runAtTick(140, () -> {
+            c.assertTrue(DungeonService.find(player)==run && run.session!=null && run.checkpoint==3 && run.boss!=null,"queued boss warp did not complete");
+            var dummy=run.session.second(); var s=run.structure;
+            c.assertTrue(dummy instanceof net.synchro.mod.entity.SynchroDummyEntity && s.world.getEntity(dummy.getUuid())==dummy
+                    && DungeonService.find(dummy)==run && player.getX()==s.origin.getX()+46.5 && dummy.getX()==player.getX(),"new dummy or player not at boss");
+            var volume=new net.minecraft.util.math.Box(s.point(0,-5,0),s.point(DungeonGenerator.LENGTH,DungeonGenerator.HEIGHT+1,DungeonGenerator.WIDTH));
+            c.assertTrue(s.world.getEntitiesByClass(net.synchro.mod.entity.SynchroDummyEntity.class,volume,e -> e.isAlive()).size()==1
+                    && s.world.getEntitiesByClass(net.synchro.mod.entity.TwoFacedBossEntity.class,volume,e -> e.isAlive()).size()==1,"duplicate dummy or boss");
+            var oldBoss=run.boss.boss;
+            commands.executeWithPrefix(source,"synchro dungeon warp boss");
+            c.assertTrue(DungeonService.find(player)==run && run.boss!=null && oldBoss.isRemoved()
+                    && s.world.getEntitiesByClass(net.synchro.mod.entity.TwoFacedBossEntity.class,volume,e -> e.isAlive()).size()==1,"repeated active boss warp leaked a boss or run");
+            DungeonService.leave(player);
+            c.assertTrue(player.getPos().squaredDistanceTo(original)<.001 && dummy.isRemoved(),"auto-created run did not restore player");
+            c.complete();
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 260, batchId = "warp_existing_dummy")
+    public void warpReusesLinkedDummyAndLastPendingDestination(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld();
+        var pos=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
+        net.synchro.mod.entity.DummyService.create(player);
+        var session=SessionManager.find(player.getUuid()); var original=session.second();
+        var source=player.getCommandSource().withLevel(2).withSilent(); var commands=player.getServer().getCommandManager();
+        commands.executeWithPrefix(source,"synchro dungeon warp boss");
+        var run=DungeonService.find(player);
+        commands.executeWithPrefix(source,"synchro dungeon warp 2");
+        c.assertTrue(run!=null && DungeonService.find(player)==run && SessionManager.find(player.getUuid())==session,"pending request replaced original link or run");
+        c.runAtTick(140, () -> {
+            var s=run.structure;
+            c.assertTrue(run.checkpoint==1 && run.boss==null && run.session==session && SessionManager.find(player.getUuid())==session,"last queued target was not used");
+            c.assertTrue(run.session.second()==original && !original.isRemoved() && s.world.getEntity(original.getUuid())==original
+                    && player.getX()==s.origin.getX()+16.5 && original.getX()==player.getX(),"existing dummy was duplicated or not moved");
+            var volume=new net.minecraft.util.math.Box(s.point(0,-5,0),s.point(DungeonGenerator.LENGTH,DungeonGenerator.HEIGHT+1,DungeonGenerator.WIDTH));
+            c.assertTrue(s.world.getEntitiesByClass(net.synchro.mod.entity.SynchroDummyEntity.class,volume,e -> e.isAlive()).size()==1,"duplicate existing dummy");
+            DungeonService.leave(player);
+            c.complete();
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 180, batchId = "warp_existing_players")
+    public void warpCreatesRunForExistingPlayerPair(TestContext c) {
+        var a=c.createMockCreativeServerPlayerInWorld(); var b=c.createMockCreativeServerPlayerInWorld();
+        var pos=c.getAbsolutePos(new BlockPos(2,2,2));
+        a.refreshPositionAndAngles(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
+        b.refreshPositionAndAngles(pos.getX()+2.5,pos.getY(),pos.getZ()+.5,0,0);
+        var beforeA=a.getPos(); var beforeB=b.getPos();
+        var session=SessionManager.link(a,b); net.synchro.mod.soul.SoulLinkService.initialize(session);
+        var commands=a.getServer().getCommandManager(); var source=a.getCommandSource().withLevel(2).withSilent();
+        commands.executeWithPrefix(source,"synchro dungeon warp 2");
+        var run=DungeonService.find(a);
+        c.assertTrue(run!=null && run.checkpoint==1 && run.session==session && DungeonService.find(b)==run
+                && a.getX()==run.structure.origin.getX()+16.5 && b.getX()==a.getX(),"existing player pair not warped together");
+        commands.executeWithPrefix(source,"synchro dungeon warp boss");
+        c.assertTrue(DungeonService.find(a)==run && run.checkpoint==3 && run.boss!=null,"active pair warp replaced the run or missed boss");
+        DungeonService.leave(a);
+        c.assertTrue(a.getPos().squaredDistanceTo(beforeA)<.001 && b.getPos().squaredDistanceTo(beforeB)<.001,"player return points not preserved");
+        c.complete();
     }
 
 }

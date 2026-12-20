@@ -200,6 +200,11 @@ public final class DungeonGenerator {
             }
             // A dark bottom hides the terrain without obstructing the recessed plate shelf.
             for (int x=26;x<=33;x++) for (int z=1;z<=9;z++) s.place(x,-5,z,Blocks.BLACK_CONCRETE.getDefaultState());
+            // Close all four sides below floor level, preserving the open falling shaft.
+            for (int y=-5;y<0;y++) {
+                for (int x=26;x<=33;x++) for (int z : new int[]{0,10}) s.place(x,y,z,Blocks.BLACK_CONCRETE.getDefaultState());
+                for (int z=1;z<=9;z++) for (int x : new int[]{25,34}) s.place(x,y,z,Blocks.BLACK_CONCRETE.getDefaultState());
+            }
             // Side walls contain players without filling the pit.
             for (int x=0;x<43;x++) for (int y=1;y<=10;y++) { s.place(x,y,0,WALL); s.place(x,y,10,WALL); }
             for (int z=1;z<10;z++) for (int y=1;y<=10;y++) { s.place(0,y,z,WALL); s.place(42,y,z,WALL); }

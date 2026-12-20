@@ -53,6 +53,7 @@ public final class DungeonService {
         private final Map<UUID, ReturnPoint> returns = new HashMap<>();
         private boolean pendingDummy;
         private int pendingTicks;
+        private int pendingWarp=-1;
         private ChunkPos sourceTicket;
         private Vec3d oldDummyPosition;
         public int checkpoint;
@@ -151,6 +152,17 @@ public final class DungeonService {
             run.pendingDummy=false;
             releaseSource(run);
             giveItems(run,dummy);
+            if (run.pendingWarp>=0) {
+                int destination=run.pendingWarp;
+                run.pendingWarp=-1;
+                try {
+                    warpReady(run,destination);
+                    player.sendMessage(Text.literal("Участники перемещены к испытанию."),false);
+                } catch (IllegalStateException | IllegalArgumentException warpFailure) {
+                    // The dungeon is ready; a blocked warp must not destroy a valid session.
+                    player.sendMessage(Text.literal("Переход не выполнен: "+warpFailure.getMessage()),false);
+                }
+            }
         } catch (RuntimeException ex) {
             player.sendMessage(Text.literal("Не удалось перенести манекен: "+ex.getMessage()),false);
             abortStart(run);
@@ -303,10 +315,21 @@ public final class DungeonService {
         leave(run);
     }
     /** Operator-only command entrypoint; both participants move as one session. */
-    public static void warp(ServerPlayerEntity player, int target) {
-        Run run=find(player);
-        if (run==null || run.pendingDummy || run.session==null) throw new IllegalStateException("Нет готового активного испытания.");
+    public static boolean warp(ServerPlayerEntity player, int target) {
         if (target!=0 && target!=1 && target!=3) throw new IllegalArgumentException("Неизвестная комната.");
+        Run run=find(player);
+        if (run==null) { start(player); run=find(player); }
+        if (run==null) throw new IllegalStateException("Не удалось создать испытание.");
+        if (run.pendingDummy) {
+            // One run, one pending destination. Repeated requests replace the destination.
+            run.pendingWarp=target;
+            return false;
+        }
+        if (run.session==null) throw new IllegalStateException("Связь участников не готова.");
+        warpReady(run,target);
+        return true;
+    }
+    private static void warpReady(Run run, int target) {
         LivingEntity a=run.session.first(), b=run.session.second(); var s=run.structure;
         if (!a.isAlive() || !b.isAlive() || a.isRemoved() || b.isRemoved() || a.getWorld()!=s.world || b.getWorld()!=s.world
                 || SessionManager.find(a.getUuid())!=run.session) throw new IllegalStateException("Участники недоступны.");

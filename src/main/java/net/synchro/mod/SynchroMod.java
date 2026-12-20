@@ -190,8 +190,9 @@ public final class SynchroMod implements ModInitializer {
 
     private static int dungeonWarp(ServerCommandSource source, int target) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         try {
-            DungeonService.warp(source.getPlayerOrThrow(),target);
-            source.sendFeedback(() -> Text.literal("Участники перемещены к испытанию."),false);
+            boolean moved=DungeonService.warp(source.getPlayerOrThrow(),target);
+            source.sendFeedback(() -> Text.literal(moved ? "Участники перемещены к испытанию."
+                    : "Испытание подготавливается; переход выполнится после появления манекена."),false);
             return Command.SINGLE_SUCCESS;
         } catch (IllegalStateException | IllegalArgumentException e) {
             source.sendError(Text.literal(e.getMessage())); return 0;
