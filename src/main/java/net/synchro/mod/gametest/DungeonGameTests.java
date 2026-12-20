@@ -48,7 +48,9 @@ public final class DungeonGameTests implements FabricGameTest {
         Vec3d start=player.getPos();
         player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource().withLevel(2).withSilent(), "synchro dungeon start");
         var run=DungeonService.find(player);
-        c.assertTrue(run!=null && SessionManager.find(player.getUuid())!=null,"start did not create linked dummy");
+        c.assertTrue(run!=null,"start did not create dungeon");
+        c.runAtTick(20, () -> {
+        c.assertTrue(run.session!=null && SessionManager.find(player.getUuid())==run.session,"start did not create linked dummy");
         var dummy=run.session.second();
         var s=run.structure;
         float health=run.session.health().current();
@@ -90,6 +92,7 @@ public final class DungeonGameTests implements FabricGameTest {
         });
         });
         });
+        });
     }
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
     public void throwDummyThroughUpperWindow(TestContext c) {
@@ -99,6 +102,8 @@ public final class DungeonGameTests implements FabricGameTest {
         DungeonService.start(player);
         var run=DungeonService.find(player);
         var s=run.structure;
+        c.runAtTick(20, () -> {
+        c.assertTrue(run.session!=null,"dummy did not finish spawning");
         var dummy=run.session.second();
         c.runAtTick(30, () -> {
             player.teleport(s.world,s.origin.getX()+23.6,s.origin.getY()+6.0625,s.origin.getZ()+4.5,-90,13.4f);
@@ -126,6 +131,7 @@ public final class DungeonGameTests implements FabricGameTest {
             DungeonService.leave(player);
             c.complete();
         });
+        });
     }
 
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 160)
@@ -150,6 +156,58 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(a.getPos().squaredDistanceTo(beforeA)<.001 && b.getPos().squaredDistanceTo(beforeB)<.001,"players not returned to their own positions");
         c.assertTrue(SessionManager.find(a.getUuid())==null && SessionManager.find(b.getUuid())==null,"leave did not clear link");
         c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
+    public void existingDummyIsTrackedAndTicksAfterLongDistanceTransfer(TestContext c) {
+        ServerPlayerEntity player=c.createMockCreativeServerPlayerInWorld();
+        BlockPos p=c.getAbsolutePos(new BlockPos(2,2,2));
+        for (int x=0;x<7;x++) for (int z=0;z<7;z++) c.setBlockState(x,1,z,Blocks.STONE);
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        net.synchro.mod.entity.DummyService.create(player);
+        var oldSession=SessionManager.find(player.getUuid());
+        var dummy=oldSession.second();
+        var id=dummy.getUuid();
+        DungeonService.start(player);
+        var run=DungeonService.find(player);
+        c.assertTrue(run!=null,"start did not create run");
+        c.runAtTick(50, () -> {
+            c.assertTrue(run.session==oldSession && SessionManager.find(player.getUuid())==oldSession,"transfer lost original session");
+            c.assertTrue(run.structure.world.getEntity(id)==dummy && dummy.isAlive() && !dummy.isRemoved(),"original dummy missing from server entity manager");
+            c.assertTrue(dummy.getPos().squaredDistanceTo(run.structure.point(2.5,1,6.5))<2,"dummy not at dungeon start: "+dummy.getPos());
+            c.assertTrue(net.fabricmc.fabric.api.networking.v1.PlayerLookup.tracking(dummy).contains(player),"carrier does not track transferred dummy");
+            c.assertTrue(dummy.age>0,"transferred dummy is not ticking");
+            player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
+            c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"transferred dummy cannot be picked up");
+            DungeonService.leave(player);
+            c.complete();
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
+    public void newDummySpawnsTrackedAndTempleIsLit(TestContext c) {
+        ServerPlayerEntity player=c.createMockCreativeServerPlayerInWorld();
+        BlockPos p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        DungeonService.start(player);
+        var run=DungeonService.find(player);
+        c.assertTrue(run!=null,"start did not create run");
+        c.runAtTick(60, () -> {
+            c.assertTrue(run.session!=null && SessionManager.find(player.getUuid())==run.session,"new dummy has no session");
+            var dummy=run.session.second();
+            var w=run.structure.world;
+            c.assertTrue(dummy instanceof net.synchro.mod.entity.SynchroDummyEntity && w.getEntity(dummy.getUuid())==dummy && dummy.isAlive() && !dummy.isRemoved(),"new dummy not registered");
+            c.assertTrue(dummy.age>0 && dummy.getY()>=run.structure.origin.getY()+1 && dummy.getY()<=run.structure.origin.getY()+1.6,"dummy did not tick on the floor: "+dummy.getPos());
+            c.assertTrue(net.fabricmc.fabric.api.networking.v1.PlayerLookup.tracking(dummy).contains(player),"new dummy not tracked by player");
+            for (int x:new int[]{3,10,17,23,35,39}) {
+                var pos=run.structure.pos(x,1,5);
+                c.assertTrue(w.getLightLevel(net.minecraft.world.LightType.BLOCK,pos)>=8,"room is too dark at "+pos+": "+w.getLightLevel(net.minecraft.world.LightType.BLOCK,pos));
+            }
+            player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
+            c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"new dummy cannot be picked up");
+            DungeonService.leave(player);
+            c.complete();
+        });
     }
 
 }

@@ -134,12 +134,19 @@ public final class DungeonGenerator {
                 if (!(z>=4 && z<=5 && y>=8 && y<=9)) s.place(25,y,z,Blocks.GLASS.getDefaultState());
             // Launch podium and its stairs.
             for (int x=15;x<=21;x++) for (int z=4;z<=6;z++) for (int y=1;y<=Math.min(4,x-14);y++) s.place(x,y,z,FLOOR);
+            // Recessed, evenly spaced warm lighting; no hanging block can obstruct a launch.
+            for (int x : new int[]{3,7,11,17,21,27,33,39})
+                for (int z : new int[]{2,5,8}) s.place(x,11,z,Blocks.GLOWSTONE.getDefaultState());
             // Marked launch lip: carpet gives the two-block aperture a viable ballistic alignment.
             for (int x=22;x<=23;x++) for (int z=4;z<=6;z++) for (int y=1;y<=5;y++) s.place(x,y,z,FLOOR);
             for (int z=4;z<=5;z++) s.place(23,6,z,Blocks.RED_CARPET.getDefaultState());
             // A rescue shelf just beyond the glass is within magnet reach, with the deeper void beyond it.
             for (int x=26;x<=28;x++) for (int z=4;z<=6;z++) s.place(x,-2,z,FLOOR);
             s.place(26,-1,4,Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE.getDefaultState());
+            // Floor-level insets complement the ceiling lights and illuminate players and the shelf.
+            for (int x : new int[]{3,6,10,12,17,20,23,35,39})
+                for (int z : new int[]{2,5,8}) s.place(x,0,z,Blocks.GLOWSTONE.getDefaultState());
+            s.place(27,-2,5,Blocks.GLOWSTONE.getDefaultState());
             s.loadChunks();
             return s;
         } catch (RuntimeException e) { s.cleanup(); throw e; }

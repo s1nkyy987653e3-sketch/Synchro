@@ -17,6 +17,10 @@ import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.server.world.ChunkTicketType;
+import net.minecraft.util.math.ChunkPos;
+import java.util.Comparator;
+import java.util.Set;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -34,66 +38,138 @@ import net.synchro.mod.session.SessionManager;
 /** Temporary, server-thread-confined runs. World edits never replace pre-existing blocks. */
 public final class DungeonService {
     private static final Map<UUID, Run> RUNS = new HashMap<>();
+    private static final ChunkTicketType<Long> SOURCE_TICKET = ChunkTicketType.create("synchro_dummy_transfer", Comparator.<Long>naturalOrder());
     private static final String TAG = "synchro_return|";
     private DungeonService() {}
     private record ReturnPoint(ServerWorld world, Vec3d pos, float yaw, float pitch) {}
     public static final class Run {
         public final DungeonGenerator.Structure structure;
-        public final SessionManager.Session session;
+        public SessionManager.Session session;
+        public final ServerPlayerEntity initiator;
+        private final LivingEntity originalPartner;
         private final Map<UUID, ReturnPoint> returns = new HashMap<>();
+        private boolean pendingDummy;
+        private int pendingTicks;
+        private ChunkPos sourceTicket;
+        private Vec3d oldDummyPosition;
         public int checkpoint;
-        Run(DungeonGenerator.Structure structure, SessionManager.Session session) { this.structure=structure; this.session=session; }
+        Run(DungeonGenerator.Structure structure, ServerPlayerEntity initiator, SessionManager.Session session, LivingEntity partner) {
+            this.structure=structure; this.initiator=initiator; this.session=session; this.originalPartner=partner;
+        }
     }
     public static Run find(LivingEntity entity) { return RUNS.get(entity.getUuid()); }
 
     public static void start(ServerPlayerEntity player) {
         if (find(player)!=null) throw new IllegalStateException("Испытание уже начато.");
-        boolean madeDummy=false;
-        if (SessionManager.find(player.getUuid())==null) { DummyService.create(player); madeDummy=true; }
         SessionManager.Session session=SessionManager.find(player.getUuid());
-        LivingEntity other=session.partner(player.getUuid());
+        LivingEntity other=session==null ? null : session.partner(player.getUuid());
         DungeonGenerator.Structure structure=null;
         Run run=null;
         try {
-            if (!player.isAlive() || !other.isAlive() || player.getWorld()!=other.getWorld() || player.hasVehicle() || player.hasPassengers()
-                    || other.hasVehicle() || other.hasPassengers() || find(other)!=null)
+            if (!player.isAlive() || player.hasVehicle() || player.hasPassengers()
+                    || other!=null && (!other.isAlive() || player.getWorld()!=other.getWorld() || other.hasVehicle() || other.hasPassengers() || find(other)!=null))
                 throw new IllegalStateException("Оба участника должны быть живы, свободны и находиться в одном мире.");
             ServerWorld world=player.getServerWorld();
             if (world.getRegistryKey()!=World.OVERWORLD) throw new IllegalStateException("Начинайте испытание в обычном мире.");
             BlockPos spawn=world.getSpawnPos();
             int y=Math.min(120,world.getTopY()-DungeonGenerator.HEIGHT-4);
-            // Each candidate is preflighted in its entirety, including a protective margin.
             for (int n=0;n<8 && structure==null;n++) {
                 BlockPos origin=new BlockPos(spawn.getX()+2048+n*128,y,spawn.getZ()+2048);
                 try { structure=DungeonGenerator.generate(world,origin); } catch (IllegalStateException blocked) { /* try another untouched volume */ }
             }
             if (structure==null) throw new IllegalStateException("Не найдено свободное место для храма; мир не изменён.");
-            run=new Run(structure,session);
+            run=new Run(structure,player,session,other);
             saveReturn(run,player);
             if (other instanceof ServerPlayerEntity second) saveReturn(run,second);
-            RUNS.put(player.getUuid(),run); RUNS.put(other.getUuid(),run);
-            teleport(player,structure.point(2.5,1,4.5));
-            teleport(other,structure.point(2.5,1,6.5));
-            player.getInventory().offerOrDrop(new ItemStack(SynchroItems.MAGNET));
-            if (other instanceof ServerPlayerEntity second) second.getInventory().offerOrDrop(new ItemStack(SynchroItems.GRAPPLE));
-            else player.getInventory().offerOrDrop(new ItemStack(SynchroItems.GRAPPLE));
-            player.sendMessage(Text.literal("Храм Двуликого: испытание началось."), false);
-        } catch (RuntimeException ex) {
-            RUNS.remove(player.getUuid()); RUNS.remove(other.getUuid());
-            if (run!=null) {
-                for (LivingEntity e : new LivingEntity[]{player,other}) if (e instanceof ServerPlayerEntity p) {
-                    ReturnPoint r=run.returns.get(p.getUuid());
-                    if (r!=null) {
-                        p.teleport(r.world(),r.pos().x,r.pos().y,r.pos().z,r.yaw(),r.pitch());
-                        p.setVelocity(Vec3d.ZERO); p.fallDistance=0;
-                        for (String tag:new ArrayList<>(p.getCommandTags())) if (tag.startsWith(TAG)) p.removeCommandTag(tag);
-                    }
-                }
+            if (other instanceof SynchroDummyEntity dummy) {
+                run.sourceTicket=new ChunkPos(dummy.getBlockPos());
+                world.getChunkManager().addTicket(SOURCE_TICKET,run.sourceTicket,2,structure.origin.asLong());
             }
-            if (structure!=null) structure.cleanup();
-            if (madeDummy) SessionManager.unlink(player.getUuid());
+            RUNS.put(player.getUuid(),run);
+            if (other!=null) RUNS.put(other.getUuid(),run);
+            teleport(player,structure.point(2.5,1,4.5));
+            if (other instanceof ServerPlayerEntity second) {
+                teleport(second,structure.point(2.5,1,6.5));
+                giveItems(run,second);
+            } else {
+                run.pendingDummy=true;
+                player.sendMessage(Text.literal("Подготовка стартового чанка и манекена…"),false);
+            }
+        } catch (RuntimeException ex) {
+            if (run!=null) abortStart(run); else if (structure!=null) structure.cleanup();
             throw ex;
         }
+    }
+    private static void giveItems(Run run, LivingEntity other) {
+        run.initiator.getInventory().offerOrDrop(new ItemStack(SynchroItems.MAGNET));
+        if (other instanceof ServerPlayerEntity p) p.getInventory().offerOrDrop(new ItemStack(SynchroItems.GRAPPLE));
+        else run.initiator.getInventory().offerOrDrop(new ItemStack(SynchroItems.GRAPPLE));
+        run.initiator.sendMessage(Text.literal("Храм Двуликого: испытание началось."),false);
+    }
+    private static void releaseSource(Run run) {
+        if (run.sourceTicket!=null) {
+            run.structure.world.getChunkManager().removeTicket(SOURCE_TICKET,run.sourceTicket,2,run.structure.origin.asLong());
+            run.sourceTicket=null;
+        }
+    }
+    private static void finishDummyStart(Run run) {
+        ServerWorld world=run.structure.world;
+        ServerPlayerEntity player=run.initiator;
+        Vec3d dest=run.structure.point(2.5,1.5,6.5);
+        if (!player.isAlive() || player.isRemoved() || player.getWorld()!=world) { abortStart(run); return; }
+        if (++run.pendingTicks>200) { player.sendMessage(Text.literal("Не удалось подготовить чанк храма."),false); abortStart(run); return; }
+        if (!world.shouldTickEntity(BlockPos.ofFloored(dest))) return;
+        try {
+            SynchroDummyEntity dummy;
+            if (run.originalPartner instanceof SynchroDummyEntity existing) {
+                if (SessionManager.find(player.getUuid())!=run.session || existing.isRemoved() || !existing.isAlive()
+                        || world.getEntity(existing.getUuid())!=existing) throw new IllegalStateException("Связанный манекен недоступен.");
+                run.oldDummyPosition=existing.getPos();
+                if (!existing.teleport(world,dest.x,dest.y,dest.z,Set.of(),existing.getYaw(),existing.getPitch()))
+                    throw new IllegalStateException("Мир отклонил перенос манекена.");
+                existing.setVelocity(Vec3d.ZERO); existing.velocityModified=true; existing.fallDistance=0;
+                ThrowTracking.request(existing);
+                dummy=existing;
+            } else {
+                dummy=DummyService.createAt(player,dest);
+                run.session=SessionManager.find(player.getUuid());
+                RUNS.put(dummy.getUuid(),run);
+            }
+            if (world.getEntity(dummy.getUuid())!=dummy || dummy.isRemoved() || !dummy.isAlive()
+                    || dummy.squaredDistanceTo(dest)>0.01 || SessionManager.find(player.getUuid())!=run.session)
+                throw new IllegalStateException("Манекен не появился в храме.");
+            run.pendingDummy=false;
+            releaseSource(run);
+            giveItems(run,dummy);
+        } catch (RuntimeException ex) {
+            player.sendMessage(Text.literal("Не удалось перенести манекен: "+ex.getMessage()),false);
+            abortStart(run);
+        }
+    }
+    private static void abortStart(Run run) {
+        RUNS.values().removeIf(value -> value==run);
+        if (run.oldDummyPosition!=null && run.originalPartner instanceof SynchroDummyEntity dummy
+                && !dummy.isRemoved() && dummy.isAlive() && dummy.getWorld()==run.structure.world) {
+            Vec3d p=run.oldDummyPosition;
+            dummy.teleport(run.structure.world,p.x,p.y,p.z,Set.of(),dummy.getYaw(),dummy.getPitch());
+            dummy.setVelocity(Vec3d.ZERO); dummy.fallDistance=0;
+        }
+        releaseSource(run);
+        for (var entry:run.returns.entrySet()) {
+            ServerPlayerEntity p=run.structure.world.getServer().getPlayerManager().getPlayer(entry.getKey());
+            // Mock players used by GameTest may not be in the player manager.
+            if (p==null && run.initiator.getUuid().equals(entry.getKey())) p=run.initiator;
+            if (p==null && run.originalPartner instanceof ServerPlayerEntity second && second.getUuid().equals(entry.getKey())) p=second;
+            if (p!=null && p.isAlive() && !p.isRemoved()) {
+                ReturnPoint r=entry.getValue();
+                p.teleport(r.world(),r.pos().x,r.pos().y,r.pos().z,r.yaw(),r.pitch());
+                p.setVelocity(Vec3d.ZERO); p.fallDistance=0;
+                for (String tag:new ArrayList<>(p.getCommandTags())) if (tag.startsWith(TAG)) p.removeCommandTag(tag);
+            }
+        }
+        // Existing links are preserved on failed starts. A newly created dummy is removed.
+        if (run.originalPartner==null && run.session!=null) SessionManager.unlink(run.initiator.getUuid());
+        run.structure.cleanup();
     }
     private static void saveReturn(Run run, ServerPlayerEntity p) {
         ReturnPoint r=new ReturnPoint(p.getServerWorld(),p.getPos(),p.getYaw(),p.getPitch());
@@ -142,7 +218,7 @@ public final class DungeonService {
     }
     public static boolean allowDamage(LivingEntity entity, DamageSource source, float amount) {
         Run run=find(entity);
-        if (run!=null && (source.isOf(DamageTypes.LAVA) || source.isOf(DamageTypes.IN_FIRE))) {
+        if (run!=null && !run.pendingDummy && (source.isOf(DamageTypes.LAVA) || source.isOf(DamageTypes.IN_FIRE))) {
             recover(run); return false;
         }
         return true;
@@ -150,6 +226,7 @@ public final class DungeonService {
     public static void tick(MinecraftServer server) {
         for (Run run : new java.util.HashSet<>(RUNS.values())) {
             if (run.structure.world.getServer()!=server) continue;
+            if (run.pendingDummy) { finishDummyStart(run); continue; }
             LivingEntity first=run.session.first(), second=run.session.second();
             if (!first.isAlive() || !second.isAlive() || first.isRemoved() || second.isRemoved()
                     || first.getWorld()!=run.structure.world || second.getWorld()!=run.structure.world
@@ -175,9 +252,11 @@ public final class DungeonService {
     public static void leave(ServerPlayerEntity player) {
         Run run=find(player);
         if (run==null) throw new IllegalStateException("Нет активного испытания.");
+        if (run.pendingDummy) { abortStart(run); return; }
         leave(run);
     }
     private static void leave(Run run) {
+        if (run.pendingDummy) { abortStart(run); return; }
         RUNS.remove(run.session.first().getUuid()); RUNS.remove(run.session.second().getUuid());
         CarryService.releaseSession(run.session);
         for (LivingEntity e : new LivingEntity[]{run.session.first(),run.session.second()}) {
