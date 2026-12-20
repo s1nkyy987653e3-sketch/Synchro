@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.minecraft.network.ClientConnection;
+import net.minecraft.network.packet.c2s.common.CustomPayloadC2SPacket;
 import net.minecraft.network.packet.s2c.play.EntityPassengersSetS2CPacket;
 import net.minecraft.server.network.ServerCommonNetworkHandler;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
@@ -127,6 +128,27 @@ public final class CarryGameTests implements FabricGameTest {
         context.assertTrue(!CarryService.throwPassenger(player, new ThrowRequestPayload(dummy.getId(), token)), "duplicate throw accepted");
         SessionManager.unlink(player.getUuid());
         context.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 80)
+    public void throwRequestThroughNetworkHandler(TestContext context) {
+        ServerPlayerEntity player = setup(context);
+        EmbeddedChannel channel = connectionChannel(player);
+        Capture packets = new Capture();
+        channel.pipeline().addLast("synchro-capture", packets);
+        SynchroDummyEntity dummy = pickUp(context, player);
+        long token = CarryService.find(player).token();
+        player.networkHandler.onCustomPayload(new CustomPayloadC2SPacket(new ThrowRequestPayload(dummy.getId(), token)));
+        context.runAtTick(2, () -> {
+            channel.runPendingTasks();
+            context.assertTrue(dummy.getVehicle() == null, "network request did not dismount passenger");
+            context.assertTrue(CarryService.find(player) == null, "network request did not clear carry state");
+            context.assertTrue(dummy.getVelocity().lengthSquared() > 0.05, "network throw gave no impulse");
+            context.assertTrue(packets.contains(player.getId()), "network throw did not send dismount packet to carrier");
+            channel.pipeline().remove(packets);
+            SessionManager.unlink(player.getUuid());
+            context.complete();
+        });
     }
 
     @GameTest(templateName = EMPTY_STRUCTURE)
