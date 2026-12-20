@@ -37,7 +37,7 @@ jobs:
               try:
                   with zipfile.ZipFile(jar) as f:
                       if 'net/minecraft/server/network/EntityTrackerEntry.class' not in f.namelist(): continue
-                  for cls, names in [('net.minecraft.server.network.EntityTrackerEntry',['tick','startTracking']),('net.minecraft.server.world.ServerChunkManager',['sendToNearbyPlayers']),('net.minecraft.test.TestContext',['createMockCreativeServerPlayerInWorld']),('net.minecraft.entity.Entity',['updatePassengerPosition'])]:
+                  for cls, names in [('net.minecraft.server.network.EntityTrackerEntry',['startTracking']),('net.minecraft.server.world.ServerChunkManager',['sendToNearbyPlayers']),('net.minecraft.test.TestContext',['createMockCreativeServerPlayerInWorld']),('net.minecraft.entity.Entity',['updatePassengerPosition'])]:
                       out = subprocess.check_output(['javap','-p','-c','-classpath',jar,cls], text=True)
                       for name in names:
                           start = out.find(' '+name+'(')
