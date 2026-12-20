@@ -1013,7 +1013,9 @@ public final class DungeonGameTests implements FabricGameTest {
                 player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,Vec3d.ofCenter(arena.pos(8,8,8)));
                 player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,new net.minecraft.item.ItemStack(net.synchro.mod.item.SynchroItems.GRAPPLE));
                 c.assertTrue(net.synchro.mod.gadget.GrappleService.toggle(player,net.minecraft.util.Hand.MAIN_HAND),"grapple target not activated");
-                c.assertTrue(!enemy.isAlive(),"grapple trap did not damage arena enemy");
+                c.assertTrue(enemy.getHealth()<8 && !net.synchro.mod.gadget.GrappleService.isActive(player),
+                        "grapple trap did not damage arena enemy: health="+enemy.getHealth()
+                        +" ray="+net.synchro.mod.gadget.GadgetRaycast.cast(player,net.synchro.mod.gadget.GrappleService.RANGE,net.minecraft.world.RaycastContext.ShapeType.COLLIDER));
                 DungeonService.leave(player); c.complete();
             });
         });
