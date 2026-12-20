@@ -416,6 +416,11 @@ public final class DungeonGameTests implements FabricGameTest {
         // Deliberately unaligned to exercise partially covered chunks at both ends.
         var origin=c.getAbsolutePos(new BlockPos(5,30,7));
         var structure=DungeonGenerator.generate(world,origin);
+        // An active run always has a participant in the world; the server also
+        // applies simulation rules that are independent of ticket registration.
+        var player=c.createMockCreativeServerPlayerInWorld();
+        player.teleport(world,origin.getX()+2.5,origin.getY()+1,origin.getZ()+5.5,0,0);
+        world.getChunkManager().updatePosition(player);
         var manager=((net.synchro.mod.mixin.ServerChunkManagerAccessor)world.getChunkManager()).synchro$getTicketManager();
         var tickets=(net.synchro.mod.mixin.ChunkTicketManagerAccessor)manager;
         var simulation=(net.synchro.mod.mixin.SimulationDistanceAccessor)tickets.synchro$getSimulationTracker();
