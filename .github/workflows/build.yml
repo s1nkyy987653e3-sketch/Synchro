@@ -75,6 +75,36 @@ jobs:
           cat server.log
           echo 'Dedicated server did not start in time.' >&2
           exit 1
+      - name: Smoke test client startup
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb
+          fi
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export ALSOFT_DRIVERS=null
+          setsid xvfb-run -a -s '-screen 0 1280x720x24' ./gradlew runClient --no-daemon --console=plain > client.log 2>&1 &
+          pid=$!
+          trap 'kill -- -"$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 100); do
+            if grep -q 'Sound engine started' client.log; then
+              echo 'Client resources and audio engine started successfully.'
+              exit 0
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          python3 - <<'PYCLIENT'
+          from pathlib import Path
+          text = '\n'.join(Path('client.log').read_text(errors='replace').splitlines()[-140:])
+          for i in range(0, len(text), 3000):
+              print('::error title=Client log::' + text[i:i+3000].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
+          PYCLIENT
+          echo 'Client did not reach resource startup.' >&2
+          exit 1
       - name: Verify release jar
         run: |
           set -eu
