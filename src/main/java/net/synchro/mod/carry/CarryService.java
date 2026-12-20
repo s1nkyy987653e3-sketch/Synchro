@@ -81,6 +81,10 @@ public final class CarryService {
         end(carry, release);
         passenger.setVelocity(look.multiply(1.25).add(0, 0.35, 0));
         passenger.velocityModified = true;
+        // The tracker sends an absolute position with its relative-movement baseline reset.
+        ThrowTracking.request(passenger);
+        carrier.getServerWorld().getChunkManager().sendToOtherNearbyPlayers(passenger,
+                new EntityVelocityUpdateS2CPacket(passenger));
         if (passenger instanceof ServerPlayerEntity player && player.networkHandler != null) {
             player.networkHandler.sendPacket(new EntityVelocityUpdateS2CPacket(passenger));
         }

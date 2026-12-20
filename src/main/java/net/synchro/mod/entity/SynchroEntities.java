@@ -12,7 +12,7 @@ public final class SynchroEntities {
     public static final EntityType<SynchroDummyEntity> DUMMY = Registry.register(
             Registries.ENTITY_TYPE, Identifier.of("synchro", "dummy"),
             EntityType.Builder.create(SynchroDummyEntity::new, SpawnGroup.MISC)
-                    .dimensions(0.6f, 1.95f).disableSaving().disableSummon()
+                    .dimensions(0.6f, 1.95f).trackingTickInterval(1).disableSaving().disableSummon()
                     .build("synchro:dummy"));
 
     private SynchroEntities() {}

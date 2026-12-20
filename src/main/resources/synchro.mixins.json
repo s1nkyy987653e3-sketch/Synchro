@@ -5,7 +5,8 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "LivingEntityMixin",
-    "EntityCarryMixin"
+    "EntityCarryMixin",
+    "EntityTrackerEntryMixin"
   ],
   "injectors": {
     "defaultRequire": 1

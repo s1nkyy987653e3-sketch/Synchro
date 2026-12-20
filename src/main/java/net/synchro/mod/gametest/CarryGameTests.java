@@ -17,6 +17,8 @@ import net.synchro.mod.network.CarryStatePayload;
 import net.minecraft.network.ClientConnection;
 import net.minecraft.network.packet.c2s.common.CustomPayloadC2SPacket;
 import net.minecraft.network.packet.s2c.play.EntityPassengersSetS2CPacket;
+import net.minecraft.network.packet.s2c.play.EntityPositionS2CPacket;
+import net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket;
 import net.minecraft.server.network.ServerCommonNetworkHandler;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
@@ -61,8 +63,12 @@ public final class CarryGameTests implements FabricGameTest {
     private static final class Capture extends ChannelOutboundHandlerAdapter {
         final List<EntityPassengersSetS2CPacket> packets = new ArrayList<>();
         final List<CarryStatePayload> states = new ArrayList<>();
+        final List<EntityPositionS2CPacket> positions = new ArrayList<>();
+        final List<EntityVelocityUpdateS2CPacket> velocities = new ArrayList<>();
         @Override public void write(ChannelHandlerContext ctx, Object message, ChannelPromise promise) throws Exception {
             if (message instanceof EntityPassengersSetS2CPacket packet) packets.add(packet);
+            if (message instanceof EntityPositionS2CPacket packet) positions.add(packet);
+            if (message instanceof EntityVelocityUpdateS2CPacket packet) velocities.add(packet);
             if (message instanceof CustomPayloadS2CPacket packet && packet.payload() instanceof CarryStatePayload state) states.add(state);
             super.write(ctx, message, promise);
         }
@@ -146,6 +152,8 @@ public final class CarryGameTests implements FabricGameTest {
         Vec3d expected = player.getRotationVec(1).multiply(1.25).add(0, .35, 0);
         context.assertTrue(CarryService.throwPassenger(player, new ThrowRequestPayload(dummy.getId(), token)), "valid throw failed");
         context.assertTrue(dummy.getVehicle() == null, "dummy still riding after throw");
+        context.assertTrue(!dummy.getBoundingBox().intersects(player.getBoundingBox()), "release overlaps carrier");
+        context.assertTrue(dummy.velocityModified, "throw did not mark velocity modified");
         context.assertTrue(dummy.getVelocity().squaredDistanceTo(expected) < 1e-8, "incorrect throw impulse: " + dummy.getVelocity());
         context.assertTrue(!CarryService.throwPassenger(player, new ThrowRequestPayload(dummy.getId(), token)), "duplicate throw accepted");
         SessionManager.unlink(player.getUuid());
@@ -221,4 +229,60 @@ public final class CarryGameTests implements FabricGameTest {
         context.assertTrue(dummy.isRemoved(), "unlink did not clean dummy");
         context.complete();
     }
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 100)
+    public void thrownEntityPacketsAndWaterPhysics(TestContext context) {
+        ServerPlayerEntity player = setup(context);
+        ServerPlayerEntity observer = context.createMockCreativeServerPlayerInWorld();
+        observer.teleport(context.getWorld(), player.getX() - 2, player.getY(), player.getZ(), 0, 0);
+        context.getWorld().getChunkManager().updatePosition(player);
+        context.getWorld().getChunkManager().updatePosition(observer);
+        SynchroDummyEntity dummy = (SynchroDummyEntity) SessionManager.find(player.getUuid()).second();
+        EmbeddedChannel carrierChannel = connectionChannel(player);
+        EmbeddedChannel observerChannel = connectionChannel(observer);
+        Capture carrierPackets = new Capture();
+        Capture observerPackets = new Capture();
+        carrierChannel.pipeline().addLast("synchro-throw-capture", carrierPackets);
+        observerChannel.pipeline().addLast("synchro-throw-capture", observerPackets);
+        context.runAtTick(10, () -> {
+            context.assertTrue(PlayerLookup.tracking(dummy).contains(player), "carrier does not track dummy");
+            context.assertTrue(PlayerLookup.tracking(dummy).contains(observer), "observer does not track dummy");
+            for (int x = -1; x <= 7; x++) for (int z = 3; z <= 12; z++) {
+                context.setBlockState(x, 1, z, Blocks.STONE);
+                context.setBlockState(x, 2, z, Blocks.WATER);
+                context.setBlockState(x, 3, z, Blocks.WATER);
+            }
+            pickUp(context, player);
+            player.setPitch(-10);
+            context.assertTrue(CarryService.throwPassenger(player, new ThrowRequestPayload(dummy.getId(), CarryService.find(player).token())), "throw failed");
+            context.assertTrue(!dummy.getBoundingBox().intersects(player.getBoundingBox()), "release intersects carrier");
+            carrierChannel.runPendingTasks();
+            observerChannel.runPendingTasks();
+            context.assertTrue(carrierPackets.velocities.stream().anyMatch(p -> p.getEntityId() == dummy.getId()), "carrier missed velocity packet");
+            context.assertTrue(observerPackets.velocities.stream().anyMatch(p -> p.getEntityId() == dummy.getId()), "observer missed velocity packet");
+        });
+        context.runAtTick(15, () -> {
+            carrierChannel.runPendingTasks();
+            observerChannel.runPendingTasks();
+            context.assertTrue(carrierPackets.positions.stream().anyMatch(p -> p.getEntityId() == dummy.getId()), "carrier missed absolute position packet");
+            context.assertTrue(observerPackets.positions.stream().anyMatch(p -> p.getEntityId() == dummy.getId()), "observer missed absolute position packet");
+        });
+        context.runAtTick(50, () -> {
+            context.assertTrue(dummy.getVehicle() == null && dummy.getY() < player.getY() + player.getHeight(), "dummy did not fall after throw: " + dummy.getPos());
+            context.assertTrue(dummy.isTouchingWater(), "dummy did not enter water: " + dummy.getPos());
+            float before = dummy.getHealth();
+            dummy.damage(context.getWorld().getDamageSources().playerAttack(player), 1);
+            context.assertTrue(dummy.getHealth() < before, "first hit failed");
+        });
+        context.runAtTick(75, () -> {
+            float before = dummy.getHealth();
+            context.assertTrue(dummy.timeUntilRegen == 0, "damage cooldown did not expire");
+            dummy.damage(context.getWorld().getDamageSources().playerAttack(player), 1);
+            context.assertTrue(dummy.getHealth() < before, "later hit failed");
+            carrierChannel.pipeline().remove(carrierPackets);
+            observerChannel.pipeline().remove(observerPackets);
+            SessionManager.unlink(player.getUuid());
+            context.complete();
+        });
+    }
+
 }
