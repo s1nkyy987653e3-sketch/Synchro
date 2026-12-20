@@ -24,12 +24,11 @@ public final class SynchroClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(CarryStatePayload.ID,
                 (payload, context) -> context.client().execute(() -> ClientCarryState.apply(payload)));
         ClientPreAttackCallback.EVENT.register((client, player, clickCount) -> {
-            var state = ClientCarryState.get(player.getId());
-            if (state == null) return false;
-            if (clickCount > 0 && ClientPlayNetworking.canSend(ThrowRequestPayload.ID)) {
-                ClientPlayNetworking.send(new ThrowRequestPayload(state.passengerId(), state.token()));
+            var decision = CarryInput.decide(ClientCarryState.get(player.getId()), clickCount);
+            if (decision.request() != null && ClientPlayNetworking.canSend(ThrowRequestPayload.ID)) {
+                ClientPlayNetworking.send(decision.request());
             }
-            return true;
+            return decision.cancelVanillaAttack();
         });
         ClientEntityEvents.ENTITY_UNLOAD.register((entity, world) -> ClientCarryState.forget(entity.getId()));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {

@@ -28,30 +28,6 @@ jobs:
           PYBUILD
             exit 1
           }
-      - name: Inspect vanilla passenger tracking
-        run: |
-          python3 - <<'PYCODE'
-          import glob, subprocess, zipfile, re
-          candidates = glob.glob('/home/runner/.gradle/caches/fabric-loom/**/*.jar', recursive=True)
-          for jar in candidates:
-              try:
-                  with zipfile.ZipFile(jar) as f:
-                      if 'net/minecraft/server/network/EntityTrackerEntry.class' not in f.namelist(): continue
-                  for cls, names in [('net.minecraft.server.network.EntityTrackerEntry',['startTracking']),('net.minecraft.server.world.ServerChunkManager',['sendToNearbyPlayers']),('net.minecraft.test.TestContext',['createMockCreativeServerPlayerInWorld']),('net.minecraft.entity.Entity',['updatePassengerPosition'])]:
-                      out = subprocess.check_output(['javap','-p','-c','-classpath',jar,cls], text=True)
-                      for name in names:
-                          start = out.find(' '+name+'(')
-                          if start < 0: continue
-                          start = out.rfind('\n', 0, start)
-                          match = re.search(r'\n  (?:public|protected|private|static) ', out[start + 2:])
-                          end = start + 2 + match.start() if match else len(out)
-                          text = cls+'.'+name+out[start:end]
-                          for i in range(0,len(text),2900):
-                              part = text[i:i+2900].replace('%','%25').replace('\n','%0A')
-                              print('::notice title=Passenger bytecode::'+part)
-                  break
-              except (OSError, zipfile.BadZipFile): pass
-          PYCODE
       - name: Run dummy GameTests
         timeout-minutes: 5
         run: |
@@ -108,6 +84,7 @@ jobs:
           jar tf "$jarfile" | grep -Fx 'synchro.mixins.json'
           jar tf "$jarfile" | grep -Fx 'synchro.client.mixins.json'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/carry/CarryService.class'
+          jar tf "$jarfile" | grep -Fx 'net/synchro/mod/client/CarryInput.class'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/SynchroMod.class'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/entity/SynchroDummyEntity.class'
       - name: Upload mod jar
