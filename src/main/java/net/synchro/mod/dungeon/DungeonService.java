@@ -255,11 +255,16 @@ public final class DungeonService {
     public static void leave(ServerPlayerEntity player) {
         Run run=find(player);
         if (run==null) throw new IllegalStateException("Нет активного испытания.");
-        if (run.pendingDummy) { abortStart(run); return; }
         leave(run);
     }
     private static void leave(Run run) {
-        if (run.pendingDummy) { abortStart(run); return; }
+        if (run.pendingDummy) {
+            SessionManager.Session original=run.session;
+            abortStart(run);
+            if (original!=null && SessionManager.find(run.initiator.getUuid())==original)
+                SessionManager.unlink(run.initiator.getUuid());
+            return;
+        }
         RUNS.remove(run.session.first().getUuid()); RUNS.remove(run.session.second().getUuid());
         CarryService.releaseSession(run.session);
         for (LivingEntity e : new LivingEntity[]{run.session.first(),run.session.second()}) {
