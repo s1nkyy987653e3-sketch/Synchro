@@ -816,6 +816,39 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 300, batchId = "occupied_old_sites")
+    public void warpFindsHighSiteWithoutChangingOccupiedOldSites(TestContext c) {
+        var world=c.getWorld(); var spawn=world.getSpawnPos();
+        int oldY=Math.min(120,world.getTopY()-DungeonGenerator.HEIGHT-4);
+        int highY=world.getTopY()-DungeonGenerator.HEIGHT-4;
+        c.assertTrue(oldY!=highY,"test world has no higher fallback");
+        var previous=new java.util.LinkedHashMap<BlockPos,net.minecraft.block.BlockState>();
+        for (int n=0;n<8;n++) {
+            BlockPos p=new BlockPos(spawn.getX()+2048+n*128,oldY,spawn.getZ()+2048);
+            previous.put(p,world.getBlockState(p));
+            world.setBlockState(p,(n%2==0?Blocks.STONE_BRICKS:Blocks.STONE).getDefaultState());
+        }
+        var player=c.createMockCreativeServerPlayerInWorld(); var pos=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
+        var before=player.getPos();
+        player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource().withLevel(2).withSilent(),"synchro dungeon warp 1");
+        var run=DungeonService.find(player);
+        c.assertTrue(run!=null && run.structure.origin.getY()==highY && player.getPos().equals(before),"occupied sites did not trigger safe high fallback");
+        c.runAtTick(140, () -> {
+            c.assertTrue(run.session!=null && run.checkpoint==0 && player.getWorld()==world
+                    && player.getPos().squaredDistanceTo(run.structure.point(2.5,1,4.5))<.001
+                    && run.session.second().getPos().squaredDistanceTo(run.structure.point(2.5,1,6.5))<.001,
+                    "fallback warp did not move the pair to room one");
+            DungeonService.leave(player);
+            for (int n=0;n<8;n++) {
+                BlockPos p=new BlockPos(spawn.getX()+2048+n*128,oldY,spawn.getZ()+2048);
+                c.assertTrue(world.getBlockState(p).isOf(n%2==0?Blocks.STONE_BRICKS:Blocks.STONE),"occupied block overwritten");
+            }
+            previous.forEach((p,state) -> world.setBlockState(p,state));
+            c.complete();
+        });
+    }
+
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 100, batchId = "candidate_diagnostics")
     public void occupiedCandidateReportsExactReasonWithoutEdits(TestContext c) {
         var world=c.getWorld(); var origin=c.getAbsolutePos(new BlockPos(0,30,25));

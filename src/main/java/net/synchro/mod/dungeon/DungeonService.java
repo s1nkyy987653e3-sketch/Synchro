@@ -81,20 +81,26 @@ public final class DungeonService {
             ServerWorld world=player.getServerWorld();
             if (world.getRegistryKey()!=World.OVERWORLD) throw new IllegalStateException("Начинайте испытание в обычном мире.");
             BlockPos spawn=world.getSpawnPos();
-            int y=Math.min(120,world.getTopY()-DungeonGenerator.HEIGHT-4);
+            int legacyY=Math.min(120,world.getTopY()-DungeonGenerator.HEIGHT-4);
+            int upperY=world.getTopY()-DungeonGenerator.HEIGHT-4;
+            // Try the historical altitude first, then a high, bounded fallback at
+            // each of the same eight sites. Every volume receives the same preflight.
             for (int n=0;n<8 && structure==null;n++) {
-                BlockPos origin=new BlockPos(spawn.getX()+2048+n*128,y,spawn.getZ()+2048);
-                try {
-                    structure=DungeonGenerator.generate(world,origin);
-                    LOGGER.info("Dungeon candidate {} dimension {} reserved and built",origin,world.getRegistryKey().getValue());
-                } catch (DungeonGenerator.CandidateRejected rejected) {
-                    LOGGER.warn("Dungeon candidate {} dimension {} rejected: {}",origin,world.getRegistryKey().getValue(),rejected.getMessage());
-                } catch (RuntimeException failure) {
-                    LOGGER.error("Dungeon candidate {} dimension {} failed during loading or construction",origin,world.getRegistryKey().getValue(),failure);
-                    throw new IllegalStateException("Ошибка подготовки храма у "+origin+": "+failure.getMessage()+". Подробности в журнале сервера.",failure);
+                for (int y : legacyY==upperY ? new int[]{legacyY} : new int[]{legacyY,upperY}) {
+                    BlockPos origin=new BlockPos(spawn.getX()+2048+n*128,y,spawn.getZ()+2048);
+                    try {
+                        structure=DungeonGenerator.generate(world,origin);
+                        LOGGER.info("Dungeon candidate {} dimension {} reserved and built",origin,world.getRegistryKey().getValue());
+                        break;
+                    } catch (DungeonGenerator.CandidateRejected rejected) {
+                        LOGGER.warn("Dungeon candidate {} dimension {} rejected: {}",origin,world.getRegistryKey().getValue(),rejected.getMessage());
+                    } catch (RuntimeException failure) {
+                        LOGGER.error("Dungeon candidate {} dimension {} failed during loading or construction",origin,world.getRegistryKey().getValue(),failure);
+                        throw new IllegalStateException("Ошибка подготовки храма у "+origin+": "+failure.getMessage()+". Подробности в журнале сервера.",failure);
+                    }
                 }
             }
-            if (structure==null) throw new IllegalStateException("Не найдено свободное место для храма; мир не изменён.");
+            if (structure==null) throw new IllegalStateException("Не найдено свободное место для храма среди проверенных площадок; существующие блоки не изменены.");
             run=new Run(structure,player,session,other);
             run.deferredEntry=deferredEntry;
             saveReturn(run,player);
