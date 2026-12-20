@@ -1092,7 +1092,7 @@ public final class DungeonGameTests implements FabricGameTest {
         c.runAtTick(120, () -> {
             var raft=run.raftTrial; var dummy=run.session==null?null:run.session.second();
             c.assertTrue(raft!=null && dummy!=null && run.checkpoint==DungeonStage.ROOM_FOUR
-                    && raft.raftX()==10 && !raft.gateOpen(true),"raft did not stop at first gate: "+(raft==null?"null":raft.raftX()+" "+raft.waiting())+" stage="+run.checkpoint);
+                    && raft.raftX()==10 && !raft.gateOpen(true),"raft did not stop at first gate: "+(raft==null?"null":raft.raftX()+" "+raft.waiting())+" stage="+run.checkpoint+" chunks="+raftChunkStatus(run));
             c.assertTrue(Math.abs(player.getX()-(run.structure.origin.getX()+11.5))<.01
                     && Math.abs(dummy.getX()-player.getX())<.01,"raft did not transport player and dummy together");
             player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,Vec3d.ofCenter(raft.pos(12,2,9)));
@@ -1156,6 +1156,17 @@ public final class DungeonGameTests implements FabricGameTest {
                 DungeonService.leave(player); c.complete();
             });
         });
+    }
+
+    private static String raftChunkStatus(DungeonService.Run run) {
+        var w=run.structure.world; var origin=run.structure.origin; var text=new StringBuilder();
+        for (int x=origin.getX()>>4;x<=(origin.getX()+38)>>4;x++)
+            for (int z=(origin.getZ()+48)>>4;z<=(origin.getZ()+60)>>4;z++) {
+                var pos=new net.minecraft.util.math.ChunkPos(x,z);
+                text.append(pos).append(':').append(w.getChunkManager().isTickingFutureReady(pos.toLong()))
+                    .append('/').append(w.shouldTickEntity(new BlockPos(pos.getStartX(),origin.getY(),pos.getStartZ()))).append(' ');
+            }
+        return text.toString();
     }
 
 }
