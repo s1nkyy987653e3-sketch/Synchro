@@ -204,7 +204,7 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(dummy.getPos().squaredDistanceTo(run.structure.point(2.5,1,6.5))<2,"dummy not at dungeon start: "+dummy.getPos());
             c.assertTrue(net.fabricmc.fabric.api.networking.v1.PlayerLookup.tracking(dummy).contains(player),"carrier does not track transferred dummy");
             wire.runPendingTasks();
-            c.assertTrue(packets.at(dummy.getId(),run.structure.point(2.5,1.5,6.5)),"carrier did not receive transferred dummy spawn packet at dungeon; packets="+packets.packets.stream().map(p -> p.getEntityId()+"@"+p.getX()+","+p.getY()+","+p.getZ()).toList()+" dummy="+dummy.getPos());
+            c.assertTrue(packets.at(dummy.getId(),run.structure.point(2.5,1.5,6.5)),"carrier did not receive transferred dummy spawn packet at dungeon; packets="+packets.packets.stream().map(packet -> packet.getEntityId()+"@"+packet.getX()+","+packet.getY()+","+packet.getZ()).toList()+" dummy="+dummy.getPos());
             c.assertTrue(ageAtThirty[0]>=0 && dummy.age>ageAtThirty[0],"transferred dummy is not ticking after transfer");
             player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
             c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"transferred dummy cannot be picked up");
