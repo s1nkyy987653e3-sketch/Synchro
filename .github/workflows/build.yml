@@ -18,6 +18,30 @@ jobs:
         run: chmod +x gradlew
       - name: Build and test
         run: ./gradlew build --no-daemon
+      - name: Smoke test dedicated server
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p run
+          printf 'eula=true\n' > run/eula.txt
+          setsid ./gradlew runServer --no-daemon --console=plain > server.log 2>&1 &
+          pid=$!
+          trap 'kill -- -"$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 90); do
+            if grep -q 'Done ([0-9.]*s)!' server.log; then
+              echo 'Dedicated server started successfully.'
+              exit 0
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+              cat server.log
+              exit 1
+            fi
+            sleep 2
+          done
+          cat server.log
+          echo 'Dedicated server did not start in time.' >&2
+          exit 1
       - name: Verify release jar
         run: |
           set -eu
