@@ -58,6 +58,7 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(dummy.getY()==s.origin.getY()+1 && dummy.fallDistance==0,"failed checkpoint zero recovery");
         c.assertTrue(run.session.health().current()==health,"recovery changed health");
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost during first recovery");
+        c.runAtTick(30, () -> {
         player.setPosition(s.point(8.5,5,6.5));
         player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES, Vec3d.ofCenter(s.lever()));
         var ray = net.synchro.mod.gadget.GadgetRaycast.castMagnet(player,18,net.minecraft.world.RaycastContext.ShapeType.OUTLINE);
@@ -70,7 +71,7 @@ public final class DungeonGameTests implements FabricGameTest {
         DungeonService.tick(player.getServer());
         c.assertTrue(player.getX()==s.origin.getX()+16.5 && run.checkpoint==1,"checkpoint one recovery failed");
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost during checkpoint one recovery");
-        c.runAtTick(30, () -> {
+        c.runAtTick(60, () -> {
         dummy.setPosition(Vec3d.ofBottomCenter(s.plate()));
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost moving dummy to plate");
         var plate=s.world.getBlockState(s.plate());
@@ -84,6 +85,7 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(dummy.isRemoved() && DungeonService.find(player)==null,"leave leaked dummy or run");
         c.assertTrue(s.world.getBlockState(generated).isAir(),"leave did not clean generated blocks");
         c.complete();
+        });
         });
     }
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
@@ -102,7 +104,10 @@ public final class DungeonGameTests implements FabricGameTest {
             dummy.requestTeleport(s.origin.getX()+17.5,s.origin.getY()+5,s.origin.getZ()+4.5);
             c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"could not pick up dummy on launch platform");
             var carry=net.synchro.mod.carry.CarryService.find(player);
+            player.setYaw(-90); player.setPitch(-4);
+            c.assertTrue(player.getRotationVec(1).x>0.9, "incorrect player launch aim: "+player.getRotationVec(1));
             c.assertTrue(net.synchro.mod.carry.CarryService.throwPassenger(player,new net.synchro.mod.network.ThrowRequestPayload(dummy.getId(),carry.token())), "throw failed");
+            c.assertTrue(dummy.getVelocity().x>1,"incorrect launch impulse: "+dummy.getVelocity());
         });
         c.runAtTick(40, () -> {
             c.assertTrue(dummy.getX()>s.origin.getX()+25.3,"thrown dummy did not cross window: " + dummy.getPos()+" velocity="+dummy.getVelocity());
