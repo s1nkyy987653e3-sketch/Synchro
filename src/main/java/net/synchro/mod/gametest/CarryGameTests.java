@@ -177,14 +177,14 @@ public final class CarryGameTests implements FabricGameTest {
             var dummy=pickUp(context,player); var old=CarryService.find(player);
             var request=new ThrowRequestPayload(dummy.getId(),old.token());
             context.assertTrue(CarryService.throwPassenger(player,request),"initial throw failed");
-            int cooldown=((net.synchro.mod.mixin.EntityRidingCooldownAccessor)dummy).synchro$getRidingCooldown();
+            int cooldown=((net.synchro.mod.mixin.EntityRidingCooldownAccessor)(net.minecraft.entity.Entity)dummy).synchro$getRidingCooldown();
             context.assertTrue(cooldown>0 && dummy.getVehicle()==null && dummy.getY()>player.getY()+player.getHeight(),"throw did not set cooldown or release above ground");
             ServerPlayerEntity stranger=context.createMockCreativeServerPlayerInWorld();
             stranger.refreshPositionAndAngles(player.getX()+1,player.getY(),player.getZ(),0,0);
             context.assertTrue(!CarryService.pickup(player,stranger,Hand.MAIN_HAND),"unlinked pickup accepted");
             context.assertTrue(CarryService.pickup(player,dummy,Hand.MAIN_HAND),"could not immediately pick up airborne dummy");
             context.assertTrue(dummy.getVehicle()==player && player.getPassengerList().size()==1,"remount produced incorrect passengers");
-            context.assertTrue(((net.synchro.mod.mixin.EntityRidingCooldownAccessor)dummy).synchro$getRidingCooldown()==cooldown,"remount changed unrelated vanilla cooldown");
+            context.assertTrue(((net.synchro.mod.mixin.EntityRidingCooldownAccessor)(net.minecraft.entity.Entity)dummy).synchro$getRidingCooldown()==cooldown,"remount changed unrelated vanilla cooldown");
             context.assertTrue(CarryService.find(player).token()!=old.token(),"remount reused token");
             context.assertTrue(!CarryService.throwPassenger(player,request) && !CarryService.pickup(player,dummy,Hand.MAIN_HAND),"duplicate request accepted");
             context.assertTrue(dummy.getVehicle()==player && player.getPassengerList().size()==1,"duplicate changed carry");
