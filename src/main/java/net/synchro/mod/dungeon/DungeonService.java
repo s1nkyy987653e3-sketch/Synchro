@@ -335,9 +335,8 @@ public final class DungeonService {
     public static void recover(Run run) {
         CarryService.releaseSession(run.session);
         var s=run.structure;
-        double x=run.checkpoint==DungeonStage.ROOM_ONE?2.5:run.checkpoint==DungeonStage.ROOM_TWO?16.5:run.checkpoint==DungeonStage.ROOM_TWO_COMPLETE?38.5:47.5;
-        teleport(run.session.first(),s.point(x,1,run.checkpoint==DungeonStage.ROOM_TWO?2.5:run.checkpoint==DungeonStage.BOSS?5.5:4.5));
-        teleport(run.session.second(),s.point(x,1,run.checkpoint==DungeonStage.ROOM_TWO?8.5:run.checkpoint==DungeonStage.BOSS?11.5:6.5));
+        teleport(run.session.first(),run.checkpoint.recoveryFirst(s));
+        teleport(run.session.second(),run.checkpoint.recoverySecond(s));
         if (run.checkpoint==DungeonStage.BOSS && run.boss!=null) run.boss.reset();
         if (run.checkpoint==DungeonStage.ROOM_ONE) s.resetLever();
         if (run.checkpoint==DungeonStage.ROOM_TWO) s.resetPlate();
