@@ -1123,6 +1123,7 @@ public final class DungeonGameTests implements FabricGameTest {
                 c.assertTrue(c.getWorld().getBlockState(changed).isOf(Blocks.DIAMOND_BLOCK)
                         && c.getWorld().getBlockState(start).isAir() && c.getWorld().getBlockState(end).isAir()
                         && DungeonService.find(player)==null && player.getPos().squaredDistanceTo(original)<.001,"raft cleanup or return failed");
+                c.getWorld().setBlockState(changed,Blocks.AIR.getDefaultState());
                 phase[0]=4; c.complete();
             }
         });
