@@ -47,7 +47,7 @@ jobs:
           import xml.etree.ElementTree as ET
           root = ET.parse('build/gametest-results.xml').getroot()
           cases = root.findall('.//testcase')
-          if len(cases) < 31 or any(case.find('failure') is not None or case.find('error') is not None for case in cases):
+          if len(cases) < 32 or any(case.find('failure') is not None or case.find('error') is not None for case in cases):
               raise SystemExit('GameTests did not all pass')
           print(f'{len(cases)} GameTests passed')
           PYTEST

@@ -22,6 +22,9 @@ public final class DungeonGenerator {
     private static final ChunkTicketType<Long> TICKET = ChunkTicketType.create("synchro_dungeon", Comparator.<Long>naturalOrder());
     private static final BlockState FLOOR = Blocks.STONE_BRICKS.getDefaultState();
     private DungeonGenerator() {}
+    public static boolean isDungeonTicket(net.minecraft.server.world.ChunkTicket<?> ticket) {
+        return ticket.getType()==TICKET;
+    }
 
     public static final class Structure {
         public final ServerWorld world;

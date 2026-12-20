@@ -8,6 +8,7 @@
     "EntityCarryMixin",
     "EntityTrackerEntryMixin",
     "ServerChunkManagerAccessor",
+    "ChunkTicketManagerAccessor",
     "ServerChunkLoadingManagerAccessor",
     "ServerEntityTrackerAccessor"
   ],

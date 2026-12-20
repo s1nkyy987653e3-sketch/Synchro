@@ -410,4 +410,31 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 180, batchId = "dungeon_tickets")
+    public void templeTicketsCoverArenaAndAreReleased(TestContext c) {
+        var world=c.getWorld();
+        // Deliberately unaligned to exercise partially covered chunks at both ends.
+        var origin=c.getAbsolutePos(new BlockPos(5,30,7));
+        var structure=DungeonGenerator.generate(world,origin);
+        var manager=((net.synchro.mod.mixin.ServerChunkManagerAccessor)world.getChunkManager()).synchro$getTicketManager();
+        var tickets=(net.synchro.mod.mixin.ChunkTicketManagerAccessor)manager;
+        java.util.List<net.minecraft.util.math.ChunkPos> positions=new java.util.ArrayList<>();
+        for (int x=origin.getX()>>4;x<=(origin.getX()+DungeonGenerator.LENGTH-1)>>4;x++)
+            for (int z=origin.getZ()>>4;z<=(origin.getZ()+DungeonGenerator.WIDTH-1)>>4;z++) {
+                var chunk=new net.minecraft.util.math.ChunkPos(x,z);
+                positions.add(chunk);
+                c.assertTrue(tickets.synchro$getTicketSet(chunk.toLong()).stream().anyMatch(DungeonGenerator::isDungeonTicket),"missing ticket for "+chunk);
+            }
+        c.runAtTick(80, () -> {
+            for (var chunk:positions) {
+                BlockPos p=new BlockPos(chunk.getStartX(),origin.getY(),chunk.getStartZ());
+                c.assertTrue(world.shouldTickEntity(p),"ticketed chunk does not tick entities: "+chunk);
+            }
+            structure.cleanup();
+            for (var chunk:positions)
+                c.assertTrue(tickets.synchro$getTicketSet(chunk.toLong()).stream().noneMatch(DungeonGenerator::isDungeonTicket),"ticket leaked at "+chunk);
+            c.complete();
+        });
+    }
+
 }
