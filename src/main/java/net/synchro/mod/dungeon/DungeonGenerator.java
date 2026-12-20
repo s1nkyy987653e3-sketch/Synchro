@@ -94,6 +94,43 @@ public final class DungeonGenerator {
             for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) place(42,y,z,Blocks.IRON_BARS.getDefaultState());
             return true;
         }
+        public record WarpPlan(Map<BlockPos,BlockState> blocks, boolean leverPowered) { }
+        /** Plan all puzzle changes before modifying any blocks. */
+        public WarpPlan planWarp(int target, java.util.Set<net.minecraft.entity.Entity> moving) {
+            if (target!=0 && target!=1 && target!=3) return null;
+            if (!world.getBlockState(lever()).isOf(Blocks.LEVER)
+                    || !world.getBlockState(plate()).isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE)) return null;
+            Map<BlockPos,BlockState> desired=new LinkedHashMap<>();
+            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++)
+                desired.put(pos(14,y,z),target==0?WALL:Blocks.AIR.getDefaultState());
+            for (int y=1;y<=3;y++) for (int z=5;z<=7;z++)
+                desired.put(pos(25,y,z),target==3?Blocks.AIR.getDefaultState():Blocks.GLASS.getDefaultState());
+            for (int x=26;x<=33;x++) for (int z=5;z<=7;z++)
+                desired.put(pos(x,0,z),target==3?FLOOR:Blocks.AIR.getDefaultState());
+            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++)
+                desired.put(pos(42,y,z),target==3?Blocks.IRON_BARS.getDefaultState():WALL);
+            for (var entry:desired.entrySet()) {
+                BlockPos p=entry.getKey(); BlockState current=world.getBlockState(p), old=placed.get(p), next=entry.getValue();
+                if (old==null ? !current.isAir() : !current.isOf(old.getBlock())) return null;
+                if (current.isOf(next.getBlock())) continue;
+                // Do not entomb others or remove the floor under them. Participants
+                // and the previous boss are explicitly moved/removed before changes.
+                Box volume=new Box(p).contract(1.0e-7);
+                if (next.isAir()) volume=volume.stretch(0,1,0);
+                if (!world.getOtherEntities(null,volume,e -> !moving.contains(e)).isEmpty()) return null;
+            }
+            return new WarpPlan(desired,target!=0);
+        }
+        public void applyWarp(WarpPlan plan) {
+            for (var entry:plan.blocks().entrySet()) {
+                BlockPos p=entry.getKey(); BlockState next=entry.getValue();
+                if (next.isAir()) removeOwned(p);
+                else if (!world.getBlockState(p).isOf(next.getBlock())) put(p,next);
+            }
+            BlockState leverState=world.getBlockState(lever());
+            put(lever(),leverState.with(net.minecraft.block.LeverBlock.POWERED,plan.leverPowered()));
+            resetPlate();
+        }
         public void resetLever() {
             BlockPos p=lever(); BlockState state=world.getBlockState(p);
             if (state.isOf(Blocks.LEVER) && state.get(net.minecraft.block.LeverBlock.POWERED))
@@ -161,6 +198,8 @@ public final class DungeonGenerator {
             for (int x=0;x<43;x++) for (int z=0;z<11;z++) {
                 if (x<=25 || x>=34 || z==0 || z==10) s.place(x,0,z,FLOOR);
             }
+            // A dark bottom hides the terrain without obstructing the recessed plate shelf.
+            for (int x=26;x<=33;x++) for (int z=1;z<=9;z++) s.place(x,-5,z,Blocks.BLACK_CONCRETE.getDefaultState());
             // Side walls contain players without filling the pit.
             for (int x=0;x<43;x++) for (int y=1;y<=10;y++) { s.place(x,y,0,WALL); s.place(x,y,10,WALL); }
             for (int z=1;z<10;z++) for (int y=1;y<=10;y++) { s.place(0,y,z,WALL); s.place(42,y,z,WALL); }

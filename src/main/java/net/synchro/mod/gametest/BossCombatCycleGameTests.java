@@ -51,4 +51,17 @@ public final class BossCombatCycleGameTests implements FabricGameTest {
         c.assertTrue(!fight.beginTelegraph(target,209) && fight.beginTelegraph(target,210), "attack cooldown incorrect");
         c.complete();
     }
+    @GameTest(templateName = EMPTY_STRUCTURE)
+    public void attackWarningRingMatchesDamageRadius(TestContext c) {
+        var center=new Vec3d(3,4,5);
+        var points=new java.util.HashSet<Vec3d>();
+        for (int i=0;i<net.synchro.mod.boss.BossEncounter.TELEGRAPH_POINTS;i++) {
+            var point=net.synchro.mod.boss.BossEncounter.telegraphPoint(center,i);
+            c.assertTrue(Math.abs(point.distanceTo(center)-2.5)<1e-8 && point.y==center.y,"warning ring radius incorrect");
+            points.add(point);
+        }
+        c.assertTrue(points.size()==32 && net.synchro.mod.boss.BossEncounter.ATTACK_RADIUS==2.5,"warning density or damage radius incorrect");
+        c.complete();
+    }
+
 }

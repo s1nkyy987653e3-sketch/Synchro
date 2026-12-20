@@ -75,6 +75,7 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(w.getBlockState(s.pos(25,8,4)).isAir() && w.getBlockState(s.pos(25,9,5)).isAir(),"window is blocked");
         c.assertTrue(w.getBlockState(s.pos(25,7,4)).isOf(Blocks.GLASS),"missing glass divider");
         c.assertTrue(w.getBlockState(s.pos(30,0,5)).isAir(),"pit was filled");
+        c.assertTrue(w.getBlockState(s.pos(30,-5,5)).isOf(Blocks.BLACK_CONCRETE),"pit bottom is missing");
         c.assertTrue(w.getBlockState(s.plate()).isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE),"plate missing");
         c.assertTrue(w.getBlockState(s.pos(50,0,8)).isOf(Blocks.STONE_BRICKS),"arena floor missing");
         c.assertTrue(w.getBlockState(s.pos(4,0,1)).isOf(Blocks.SEA_LANTERN)
@@ -95,11 +96,11 @@ public final class DungeonGameTests implements FabricGameTest {
         s.cleanup();
         c.assertTrue(w.getBlockState(changed).isOf(Blocks.DIAMOND_BLOCK),"cleanup removed player modification");
         c.assertTrue(w.getBlockState(s.pos(3,0,2)).isAir(),"cleanup left generated block");
-        for (int x=0;x<DungeonGenerator.LENGTH;x++) for (int y=-2;y<=DungeonGenerator.HEIGHT;y++) for (int z=0;z<DungeonGenerator.WIDTH;z++) {
+        for (int x=0;x<DungeonGenerator.LENGTH;x++) for (int y=-5;y<=DungeonGenerator.HEIGHT;y++) for (int z=0;z<DungeonGenerator.WIDTH;z++) {
             BlockPos q=s.pos(x,y,z);
             if (!q.equals(changed)) c.assertTrue(w.getBlockState(q).isAir(),"cleanup left a generated block: "+q+" "+w.getBlockState(q));
         }
-        var volume=new net.minecraft.util.math.Box(Vec3d.of(s.pos(0,-2,0)),Vec3d.of(s.pos(DungeonGenerator.LENGTH,DungeonGenerator.HEIGHT+1,DungeonGenerator.WIDTH)));
+        var volume=new net.minecraft.util.math.Box(Vec3d.of(s.pos(0,-5,0)),Vec3d.of(s.pos(DungeonGenerator.LENGTH,DungeonGenerator.HEIGHT+1,DungeonGenerator.WIDTH)));
         c.assertTrue(w.getOtherEntities(null,volume).isEmpty(),"cleanup generated dropped items or left entities: "+w.getOtherEntities(null,volume).stream().map(e -> e.getType()+"@"+e.getPos()+ (e instanceof net.minecraft.entity.ItemEntity item ? " "+item.getStack() : "")).toList());
         w.setBlockState(changed,Blocks.AIR.getDefaultState());
         c.complete();
@@ -510,12 +511,16 @@ public final class DungeonGameTests implements FabricGameTest {
                     && s.world.getEntity(visuals.core().getUuid())==visuals.core(),"boss display entities missing");
             c.assertTrue(((net.synchro.mod.mixin.BlockDisplayEntityAccessor)visuals.shield()).synchro$getBlockState().isOf(Blocks.IRON_BLOCK)
                     && ((net.synchro.mod.mixin.BlockDisplayEntityAccessor)visuals.core()).synchro$getBlockState().isOf(Blocks.AMETHYST_BLOCK),"boss display block types incorrect");
+            var shieldNbt=visuals.shield().writeNbt(new net.minecraft.nbt.NbtCompound());
+            var shieldScale=shieldNbt.getCompound("transformation").getList("scale",net.minecraft.nbt.NbtElement.FLOAT_TYPE);
+            c.assertTrue(Math.abs(shieldScale.getFloat(0)-.8f)<.001 && Math.abs(shieldScale.getFloat(1)-1.2f)<.001
+                    && Math.abs(shieldScale.getFloat(2)-.15f)<.001,"shield scale incorrect");
             c.assertTrue(!visuals.shield().saveNbt(new net.minecraft.nbt.NbtCompound()) && !visuals.core().saveNbt(new net.minecraft.nbt.NbtCompound()),"temporary visuals would persist in world saves");
-            player.teleport(s.world,s.origin.getX()+48.5,s.origin.getY()+1,run.boss.boss.getZ()+.875,0,0);
-            player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,new Vec3d(run.boss.boss.getX()-.92,run.boss.boss.getY()+1.3,run.boss.boss.getZ()+.875));
+            player.teleport(s.world,s.origin.getX()+48.5,s.origin.getY()+1,run.boss.boss.getZ()+.35,0,0);
+            player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,new Vec3d(run.boss.boss.getX()-.8,run.boss.boss.getY()+1.3,run.boss.boss.getZ()+.35));
             var ray=net.synchro.mod.gadget.GadgetRaycast.castMagnet(player,18,net.minecraft.world.RaycastContext.ShapeType.COLLIDER);
-            c.assertTrue(ray!=null && !net.synchro.mod.gadget.GadgetRaycast.hitsBeforeBlock(ray,run.boss.boss),"test did not aim outside boss hitbox");
-            c.assertTrue(net.synchro.mod.boss.BossEncounter.pull(player),"magnet failed to grab the edge of the display shield");
+            c.assertTrue(ray!=null && visuals.shieldBounds().raycast(ray.start(),ray.end()).isPresent(),"test ray missed shield");
+            c.assertTrue(net.synchro.mod.boss.BossEncounter.pull(player),"magnet failed to grab display shield");
         });
         for (int cycle=0;cycle<3;cycle++) {
             final int which=cycle;
@@ -542,15 +547,15 @@ public final class DungeonGameTests implements FabricGameTest {
             });
         }
         c.runAtTick(95, () -> {
-            double shift=run.boss.visuals().shieldBounds().minZ-(run.boss.boss.getZ()-.9);
+            double shift=run.boss.visuals().shieldBounds().minZ-(run.boss.boss.getZ()-.4);
             c.assertTrue(shift>.1 && shift<2.4,"shield targeting skipped interpolation: "+shift);
         });
         c.runAtTick(100, () -> {
             var visuals=run.boss.visuals();
-            c.assertTrue(Math.abs(visuals.shieldBounds().minZ-(run.boss.boss.getZ()+1.6))<.01,"shield did not shift 2.5 blocks");
+            c.assertTrue(Math.abs(visuals.shieldBounds().minZ-(run.boss.boss.getZ()+2.1))<.01,"shield did not shift 2.5 blocks");
             var nbt=visuals.core().writeNbt(new net.minecraft.nbt.NbtCompound());
             float scale=nbt.getCompound("transformation").getList("scale",net.minecraft.nbt.NbtElement.FLOAT_TYPE).getFloat(0);
-            c.assertTrue(Math.abs(scale-1.3f)<.001,"open core scale incorrect: "+scale);
+            c.assertTrue(Math.abs(scale-.4f)<.001,"open core scale incorrect: "+scale);
         });
         c.runAtTick(170, () -> {
             var s=run.structure;
@@ -657,6 +662,51 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(!shield.saveSelfNbt(new net.minecraft.nbt.NbtCompound()) && !core.saveSelfNbt(new net.minecraft.nbt.NbtCompound()),"displays are serializable");
             DungeonService.onDisconnect(player);
             c.assertTrue(shield.isRemoved() && core.isRemoved() && DungeonService.find(player)==null,"disconnect leaked boss visuals");
+            c.complete();
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 260, batchId = "dungeon_warp")
+    public void warpCommandsMovePairAndRestoreMechanisms(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld();
+        var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        DungeonService.start(player);
+        var run=DungeonService.find(player);
+        c.runAtTick(100, () -> {
+            c.assertTrue(run!=null && run.session!=null,"dummy was not ready");
+            var s=run.structure; var dummy=run.session.second();
+            var commands=player.getServer().getCommandManager(); var source=player.getCommandSource().withLevel(2).withSilent();
+            commands.executeWithPrefix(source,"synchro dungeon warp 2");
+            c.assertTrue(run.checkpoint==1 && player.getX()==s.origin.getX()+16.5 && dummy.getX()==player.getX(),"warp 2 missed the pair or checkpoint");
+            c.assertTrue(s.world.getBlockState(s.pos(14,1,5)).isAir() && s.world.getBlockState(s.pos(25,1,5)).isOf(Blocks.GLASS)
+                    && s.world.getBlockState(s.pos(30,0,5)).isAir(),"warp 2 mechanism state incorrect");
+            commands.executeWithPrefix(source,"synchro dungeon warp boss");
+            c.assertTrue(run.checkpoint==3 && run.boss!=null && player.getX()==s.origin.getX()+46.5
+                    && dummy.getX()==player.getX(),"warp boss did not start encounter with the pair");
+            c.assertTrue(s.world.getBlockState(s.pos(42,1,5)).isOf(Blocks.IRON_BARS)
+                    && s.world.getBlockState(s.pos(30,0,5)).isOf(Blocks.STONE_BRICKS),"warp boss mechanisms incorrect");
+            var oldBoss=run.boss; var changed=s.pos(30,0,5); var previous=player.getPos();
+            s.world.setBlockState(changed,Blocks.DIAMOND_BLOCK.getDefaultState());
+            commands.executeWithPrefix(source,"synchro dungeon warp 2");
+            c.assertTrue(run.checkpoint==3 && run.boss==oldBoss && player.getPos().equals(previous)
+                    && s.world.getBlockState(changed).isOf(Blocks.DIAMOND_BLOCK),"blocked warp modified the world or session");
+            s.world.setBlockState(changed,Blocks.STONE_BRICKS.getDefaultState());
+            commands.executeWithPrefix(source,"synchro dungeon warp 2");
+            c.assertTrue(run.checkpoint==1 && run.boss==null && oldBoss.boss.isRemoved()
+                    && oldBoss.visuals().shield().isRemoved() && s.world.getBlockState(changed).isAir(),"warp 2 failed to reset boss or bridge");
+            var obstruction=s.pos(2,1,4);
+            s.world.setBlockState(obstruction,Blocks.DIAMOND_BLOCK.getDefaultState());
+            commands.executeWithPrefix(source,"synchro dungeon warp 1");
+            c.assertTrue(run.checkpoint==1 && s.world.getBlockState(obstruction).isOf(Blocks.DIAMOND_BLOCK),"warp overwrote occupied destination");
+            s.world.setBlockState(obstruction,Blocks.AIR.getDefaultState());
+            commands.executeWithPrefix(player.getCommandSource().withLevel(0).withSilent(),"synchro dungeon warp 1");
+            c.assertTrue(run.checkpoint==1,"warp bypassed operator permissions");
+            commands.executeWithPrefix(source,"synchro dungeon warp 1");
+            c.assertTrue(run.checkpoint==0 && player.getX()==s.origin.getX()+2.5 && dummy.getX()==player.getX()
+                    && s.world.getBlockState(s.pos(14,1,5)).isOf(Blocks.POLISHED_DEEPSLATE)
+                    && !s.world.getBlockState(s.lever()).get(LeverBlock.POWERED),"warp 1 did not reset the pair and door");
+            DungeonService.leave(player);
             c.complete();
         });
     }

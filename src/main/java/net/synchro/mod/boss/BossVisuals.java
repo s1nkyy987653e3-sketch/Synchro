@@ -55,6 +55,11 @@ public final class BossVisuals {
     private static AffineTransformation transform(float x,float y,float z,float sx,float sy,float sz) {
         return new AffineTransformation(new Vector3f(x,y,z),new Quaternionf(),new Vector3f(sx,sy,sz),new Quaternionf());
     }
+    private static AffineTransformation shieldTransform(float z) {
+        // Local Z is thickness; rotate it onto world X because the boss faces -X.
+        return new AffineTransformation(new Vector3f(-.86f,.75f,z),new Quaternionf().rotateY((float)(Math.PI/2)),
+                new Vector3f(.8f,1.2f,.15f),new Quaternionf());
+    }
     private double shiftAt(long tick) {
         double progress=Math.max(0,Math.min(1,(tick-shiftStart)/10.0));
         return shiftFrom+(shiftTo-shiftFrom)*progress;
@@ -70,9 +75,8 @@ public final class BossVisuals {
         sa.synchro$setInterpolationDuration(animate?10:0);
         ca.synchro$setInterpolationDuration(animate?10:0);
         // Golem faces -X; moving the panel +Z clears its front by 2.5 blocks.
-        sa.synchro$setTransformation(transform(-1.05f,.05f,value?1.6f:-.9f,.25f,2.6f,1.8f));
-        float scale=value?1.3f:.48f;
-        ca.synchro$setTransformation(transform(.82f,1.65f-scale/2,-scale/2,scale,scale,scale));
+        sa.synchro$setTransformation(shieldTransform(value?2.9f:.4f));
+        ca.synchro$setTransformation(transform(.60f,1.45f,-.20f,.4f,.4f,.4f));
         if (animate) {
             // Force a tracker update even when the previous interpolation also began at zero.
             sa.synchro$setStartInterpolation(-1); ca.synchro$setStartInterpolation(-1);
@@ -89,8 +93,8 @@ public final class BossVisuals {
     public Box shieldBounds() {
         Vec3d p=boss.getPos();
         // Aim at the interpolated shield, not the final position while it is moving.
-        double z=-.9+shiftAt(boss.getWorld().getTime());
-        return new Box(p.x-1.05,p.y+.05,p.z+z,p.x-.8,p.y+2.65,p.z+z+1.8);
+        double z=-.4+shiftAt(boss.getWorld().getTime());
+        return new Box(p.x-.86,p.y+.75,p.z+z,p.x-.71,p.y+1.95,p.z+z+.8);
     }
     public BlockDisplayEntity shield() { return shield; }
     public BlockDisplayEntity core() { return core; }

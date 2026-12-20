@@ -104,7 +104,11 @@ public final class SynchroMod implements ModInitializer {
                 dispatcher.register(literal("synchro").requires(source -> source.hasPermissionLevel(2))
                         .then(literal("dungeon")
                                 .then(literal("start").executes(ctx -> dungeonStart(ctx.getSource())))
-                                .then(literal("leave").executes(ctx -> dungeonLeave(ctx.getSource()))))
+                                .then(literal("leave").executes(ctx -> dungeonLeave(ctx.getSource())))
+                                .then(literal("warp")
+                                        .then(literal("1").executes(ctx -> dungeonWarp(ctx.getSource(),0)))
+                                        .then(literal("2").executes(ctx -> dungeonWarp(ctx.getSource(),1)))
+                                        .then(literal("boss").executes(ctx -> dungeonWarp(ctx.getSource(),3)))))
                         .then(literal("give_gadgets").executes(ctx -> giveGadgets(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("test_dummy").executes(ctx -> createDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("clear_dummy").executes(ctx -> clearDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
@@ -180,6 +184,16 @@ public final class SynchroMod implements ModInitializer {
             source.sendFeedback(() -> Text.literal("Испытание завершено."), false);
             return Command.SINGLE_SUCCESS;
         } catch (IllegalStateException e) {
+            source.sendError(Text.literal(e.getMessage())); return 0;
+        }
+    }
+
+    private static int dungeonWarp(ServerCommandSource source, int target) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        try {
+            DungeonService.warp(source.getPlayerOrThrow(),target);
+            source.sendFeedback(() -> Text.literal("Участники перемещены к испытанию."),false);
+            return Command.SINGLE_SUCCESS;
+        } catch (IllegalStateException | IllegalArgumentException e) {
             source.sendError(Text.literal(e.getMessage())); return 0;
         }
     }

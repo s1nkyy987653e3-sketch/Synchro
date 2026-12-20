@@ -302,6 +302,56 @@ public final class DungeonService {
         run.initiator.sendMessage(Text.literal("Бой прерван: босс недоступен. Участники возвращены."),false);
         leave(run);
     }
+    /** Operator-only command entrypoint; both participants move as one session. */
+    public static void warp(ServerPlayerEntity player, int target) {
+        Run run=find(player);
+        if (run==null || run.pendingDummy || run.session==null) throw new IllegalStateException("Нет готового активного испытания.");
+        if (target!=0 && target!=1 && target!=3) throw new IllegalArgumentException("Неизвестная комната.");
+        LivingEntity a=run.session.first(), b=run.session.second(); var s=run.structure;
+        if (!a.isAlive() || !b.isAlive() || a.isRemoved() || b.isRemoved() || a.getWorld()!=s.world || b.getWorld()!=s.world
+                || SessionManager.find(a.getUuid())!=run.session) throw new IllegalStateException("Участники недоступны.");
+        for (LivingEntity e:new LivingEntity[]{a,b}) {
+            LivingEntity partner=e==a?b:a;
+            if (e.hasVehicle() && e.getVehicle()!=partner || e.getPassengerList().stream().anyMatch(passenger -> passenger!=partner))
+                throw new IllegalStateException("Сначала освободите участников от стороннего транспорта и пассажиров.");
+        }
+        java.util.Set<net.minecraft.entity.Entity> ignored=new java.util.HashSet<>();
+        ignored.add(a); ignored.add(b);
+        if (run.boss!=null) {
+            ignored.add(run.boss.boss); ignored.add(run.boss.visuals().shield()); ignored.add(run.boss.visuals().core());
+        }
+        Vec3d first=target==0?s.point(2.5,1,4.5):target==1?s.point(16.5,1,2.5):s.point(46.5,1,6.5);
+        Vec3d second=target==0?s.point(2.5,1,6.5):target==1?s.point(16.5,1,8.5):s.point(46.5,1,10.5);
+        BlockPos floorA=BlockPos.ofFloored(first).down(), floorB=BlockPos.ofFloored(second).down();
+        if (!s.world.getBlockState(floorA).isSolidBlock(s.world,floorA) || !s.world.getBlockState(floorB).isSolidBlock(s.world,floorB)
+                || !safeWarpBox(s,a,a.getBoundingBox().offset(first.subtract(a.getPos())),ignored)
+                || !safeWarpBox(s,b,b.getBoundingBox().offset(second.subtract(b.getPos())),ignored))
+            throw new IllegalStateException("Точка назначения занята; мир не изменён.");
+        if (target==3) {
+            var center=s.point(51.5,1,8.5);
+            var box=new net.minecraft.util.math.Box(center.x-.7,center.y,center.z-.7,center.x+.7,center.y+2.7,center.z+.7);
+            if (!safeWarpBox(s,a,box,ignored)) throw new IllegalStateException("Место босса занято; мир не изменён.");
+        }
+        var plan=s.planWarp(target,ignored);
+        if (plan==null) throw new IllegalStateException("Механизм изменён или занят; мир не изменён.");
+        CarryService.releaseSession(run.session);
+        teleport(a,first); teleport(b,second);
+        if (run.boss!=null) { run.boss.close(); run.boss=null; }
+        s.applyWarp(plan);
+        run.checkpoint=target;
+        if (target==3) {
+            run.boss=net.synchro.mod.boss.BossEncounter.start(run);
+            if (run.boss==null) {
+                run.checkpoint=2; s.openArenaDoor();
+                throw new IllegalStateException("Босс не появился; участники на арене, проход открыт.");
+            }
+        }
+    }
+    private static boolean safeWarpBox(DungeonGenerator.Structure s,LivingEntity entity,net.minecraft.util.math.Box box,
+                                       java.util.Set<net.minecraft.entity.Entity> ignored) {
+        return !s.world.getBlockCollisions(entity,box.contract(1.0e-7)).iterator().hasNext()
+                && s.world.getOtherEntities(null,box.contract(1.0e-7),e -> !ignored.contains(e)).isEmpty();
+    }
     public static void leave(ServerPlayerEntity player) {
         Run run=find(player);
         if (run==null) throw new IllegalStateException("Нет активного испытания.");

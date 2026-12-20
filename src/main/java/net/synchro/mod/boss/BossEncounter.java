@@ -24,6 +24,12 @@ import net.minecraft.world.RaycastContext;
 /** One encounter per run; every method is called on the server thread. */
 public final class BossEncounter {
     private static final Map<UUID,BossEncounter> ACTIVE=new HashMap<>();
+    public static final double ATTACK_RADIUS=2.5;
+    public static final int TELEGRAPH_POINTS=32;
+    public static Vec3d telegraphPoint(Vec3d center,int index) {
+        double angle=index*2*Math.PI/TELEGRAPH_POINTS;
+        return center.add(Math.cos(angle)*ATTACK_RADIUS,0,Math.sin(angle)*ATTACK_RADIUS);
+    }
     public final DungeonService.Run run;
     public final TwoFacedBossEntity boss;
     private BossCombatCycle cycle=new BossCombatCycle();
@@ -136,22 +142,23 @@ public final class BossEncounter {
         boss.setVelocity(Vec3d.ZERO);
         if (cycle.coreExposed(now) && now%4==0) {
             Vec3d front=boss.getRotationVec(1);
-            w.spawnParticles(ParticleTypes.CRIT,boss.getX()-front.x*1.35,boss.getY()+1.65,boss.getZ()-front.z*1.35,8,.25,.25,.25,.05);
+            w.spawnParticles(ParticleTypes.CRIT,boss.getX()-front.x*.8,boss.getY()+1.65,boss.getZ()-front.z*.8,8,.15,.15,.15,.05);
         }
         LivingEntity a=run.session.first(), b=run.session.second();
         LivingEntity target=(targetCounter++/160)%2==0 ? a : b;
         cycle.beginTelegraph(new Vec3d(target.getX(),run.structure.origin.getY()+1.05,target.getZ()),now);
         Vec3d warning=cycle.telegraphTarget();
         if (warning!=null && now%2==0) {
-            for (int i=0;i<16;i++) { double angle=i*Math.PI/8;
-                w.spawnParticles(ParticleTypes.SOUL_FIRE_FLAME,warning.x+Math.cos(angle)*2,warning.y,warning.z+Math.sin(angle)*2,1,0,0,0,0);
+            for (int i=0;i<TELEGRAPH_POINTS;i++) {
+                Vec3d point=telegraphPoint(warning,i);
+                w.spawnParticles(ParticleTypes.SOUL_FIRE_FLAME,point.x,point.y,point.z,1,0,0,0,0);
             }
         }
         Vec3d impact=cycle.takeImpact(now);
         if (impact!=null) {
             w.spawnParticles(ParticleTypes.FLAME,impact.x,impact.y+.2,impact.z,40,1,.2,1,.05);
             // Damage one participant at most: the soul link mirrors that loss to the other.
-            for (LivingEntity e:new LivingEntity[]{a,b}) if (e.squaredDistanceTo(impact)<4.0) { e.damage(w.getDamageSources().mobAttack(boss),6); break; }
+            for (LivingEntity e:new LivingEntity[]{a,b}) if (e.squaredDistanceTo(impact)<ATTACK_RADIUS*ATTACK_RADIUS) { e.damage(w.getDamageSources().mobAttack(boss),6); break; }
         }
     }
     public void reset() {
