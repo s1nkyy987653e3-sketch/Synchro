@@ -160,6 +160,46 @@ public final class CarryGameTests implements FabricGameTest {
         context.complete();
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 100)
+    public void throwAndImmediatelyRepickDummySyncsAndRejectsDuplicates(TestContext context) {
+        ServerPlayerEntity player=setup(context);
+        ServerPlayerEntity observer=context.createMockCreativeServerPlayerInWorld();
+        observer.teleport(context.getWorld(),player.getX()-2,player.getY(),player.getZ(),0,0);
+        context.getWorld().getChunkManager().updatePosition(player);
+        context.getWorld().getChunkManager().updatePosition(observer);
+        registerCarryChannel(player); registerCarryChannel(observer);
+        var carrierChannel=connectionChannel(player); var observerChannel=connectionChannel(observer);
+        var carrierPackets=new Capture(); var observerPackets=new Capture();
+        carrierChannel.pipeline().addLast("synchro-repick",carrierPackets);
+        observerChannel.pipeline().addLast("synchro-repick",observerPackets);
+        context.runAtTick(10, () -> {
+            context.assertTrue(PlayerLookup.tracking(player).contains(observer),"observer not tracking carrier");
+            var dummy=pickUp(context,player); var old=CarryService.find(player);
+            var request=new ThrowRequestPayload(dummy.getId(),old.token());
+            context.assertTrue(CarryService.throwPassenger(player,request),"initial throw failed");
+            int cooldown=((net.synchro.mod.mixin.EntityRidingCooldownAccessor)dummy).synchro$getRidingCooldown();
+            context.assertTrue(cooldown>0 && dummy.getVehicle()==null && dummy.getY()>player.getY()+player.getHeight(),"throw did not set cooldown or release above ground");
+            ServerPlayerEntity stranger=context.createMockCreativeServerPlayerInWorld();
+            stranger.refreshPositionAndAngles(player.getX()+1,player.getY(),player.getZ(),0,0);
+            context.assertTrue(!CarryService.pickup(player,stranger,Hand.MAIN_HAND),"unlinked pickup accepted");
+            context.assertTrue(CarryService.pickup(player,dummy,Hand.MAIN_HAND),"could not immediately pick up airborne dummy");
+            context.assertTrue(dummy.getVehicle()==player && player.getPassengerList().size()==1,"remount produced incorrect passengers");
+            context.assertTrue(((net.synchro.mod.mixin.EntityRidingCooldownAccessor)dummy).synchro$getRidingCooldown()==cooldown,"remount changed unrelated vanilla cooldown");
+            context.assertTrue(CarryService.find(player).token()!=old.token(),"remount reused token");
+            context.assertTrue(!CarryService.throwPassenger(player,request) && !CarryService.pickup(player,dummy,Hand.MAIN_HAND),"duplicate request accepted");
+            context.assertTrue(dummy.getVehicle()==player && player.getPassengerList().size()==1,"duplicate changed carry");
+            carrierChannel.runPendingTasks(); observerChannel.runPendingTasks();
+            context.assertTrue(carrierPackets.contains(player.getId()) && observerPackets.contains(player.getId())
+                    && carrierPackets.contains(player.getId(),dummy.getId()) && observerPackets.contains(player.getId(),dummy.getId()),"missing dismount/remount packets");
+            context.assertTrue(carrierPackets.packets.stream().filter(p -> p.getEntityId()==player.getId() && Arrays.equals(p.getPassengerIds(),new int[]{dummy.getId()})).count()>=2
+                    && observerPackets.packets.stream().filter(p -> p.getEntityId()==player.getId() && Arrays.equals(p.getPassengerIds(),new int[]{dummy.getId()})).count()>=2,"remount packet missing");
+            context.assertTrue(carrierPackets.containsState(player.getId(),-1) && carrierPackets.containsState(player.getId(),dummy.getId())
+                    && observerPackets.containsState(player.getId(),-1) && observerPackets.containsState(player.getId(),dummy.getId()),"missing dismount/remount state");
+            carrierChannel.pipeline().remove(carrierPackets); observerChannel.pipeline().remove(observerPackets);
+            SessionManager.unlink(player.getUuid()); context.complete();
+        });
+    }
+
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 80)
     public void throwRequestThroughNetworkHandler(TestContext context) {
         ServerPlayerEntity player = setup(context);
@@ -198,6 +238,10 @@ public final class CarryGameTests implements FabricGameTest {
         var carry = CarryService.find(carrier);
         context.assertTrue(CarryService.throwPassenger(carrier, new ThrowRequestPayload(passenger.getId(), carry.token())), "player throw failed");
         context.assertTrue(passenger.getVehicle() == null && passenger.getVelocity().lengthSquared() > 1, "player throw did not apply velocity");
+        context.assertTrue(CarryService.pickup(carrier,passenger,Hand.MAIN_HAND) && passenger.getVehicle()==carrier,
+                "could not immediately repick linked player");
+        context.assertTrue(!CarryService.throwPassenger(carrier,new ThrowRequestPayload(passenger.getId(),carry.token()))
+                && carrier.getPassengerList().size()==1,"old request disrupted remounted player");
         SessionManager.unlink(carrier.getUuid());
         context.complete();
     }

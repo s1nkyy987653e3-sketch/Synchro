@@ -9,6 +9,7 @@
     "BlockDisplayEntityAccessor",
     "TransientBossVisualMixin",
     "EntityCarryMixin",
+    "EntityRidingCooldownAccessor",
     "EntityTrackerEntryMixin",
     "ServerChunkManagerAccessor",
     "ChunkTicketManagerAccessor",

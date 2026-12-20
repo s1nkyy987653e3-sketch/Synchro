@@ -108,7 +108,7 @@ jobs:
       - name: Verify release jar
         run: |
           set -eu
-          jarfile=build/libs/synchro-0.7.5-dev.jar
+          jarfile=build/libs/synchro-0.7.6-dev.jar
           test -f "$jarfile"
           jar tf "$jarfile" | grep -Fx 'fabric.mod.json'
           jar tf "$jarfile" | grep -Fx 'synchro.mixins.json'
@@ -127,6 +127,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: synchro-fabric-1.21.1
-          path: build/libs/synchro-0.7.5-dev.jar
+          path: build/libs/synchro-0.7.6-dev.jar
           if-no-files-found: error
           retention-days: 30

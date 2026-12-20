@@ -29,6 +29,10 @@ import net.synchro.mod.session.SessionManager.Session;
 public final class CarryService {
     private static final Map<UUID, Carry> CARRIES = new HashMap<>();
     private static final Map<UUID, Long> LAST_ATTEMPT = new HashMap<>();
+    // Weak keys avoid retaining unloaded entities. A grace belongs only to the
+    // original carrier and is never used to bypass normal interaction checks.
+    private static final Map<LivingEntity, RecentThrow> RECENT_THROWS = new java.util.WeakHashMap<>();
+    private record RecentThrow(UUID carrier, net.minecraft.registry.RegistryKey<net.minecraft.world.World> dimension, long tick) {}
     private static long nextToken;
     private static final double MAX_REACH_SQUARED = 9.0;
     private CarryService() {}
@@ -53,7 +57,22 @@ public final class CarryService {
         // Check the passenger's entire bounding box at shoulder height before mounting.
         Vec3d shoulder = carrier.getPos().add(0, carrier.getHeight() + 0.05, 0);
         if (!spaceFor(passenger, shoulder)) return false;
-        if (!passenger.startRiding(carrier)) return false;
+        RecentThrow recent=RECENT_THROWS.get(passenger);
+        long elapsed=recent==null ? -1 : carrier.getServerWorld().getTime()-recent.tick();
+        boolean rethrowPickup=recent!=null && recent.carrier().equals(carrier.getUuid())
+                && recent.dimension().equals(carrier.getWorld().getRegistryKey()) && elapsed>=0 && elapsed<60;
+        boolean mounted;
+        if (rethrowPickup) {
+            // Clear only for this validated mount attempt; do not bypass any other
+            // canStartRiding/canAddPassenger checks or change cooldown for vehicles.
+            var cooldown=(net.synchro.mod.mixin.EntityRidingCooldownAccessor)passenger;
+            int previous=cooldown.synchro$getRidingCooldown();
+            cooldown.synchro$setRidingCooldown(0);
+            try { mounted=passenger.startRiding(carrier); }
+            finally { cooldown.synchro$setRidingCooldown(previous); }
+        } else mounted=passenger.startRiding(carrier);
+        if (!mounted) return false;
+        RECENT_THROWS.remove(passenger);
         Carry carry = new Carry(carrier, passenger, session, ++nextToken);
         CARRIES.put(carrier.getUuid(), carry);
         carrier.updatePassengerPosition(passenger);
@@ -79,6 +98,7 @@ public final class CarryService {
                 || !spaceAlong(carry.passenger(), shoulder, release)) return false;
         LivingEntity passenger = carry.passenger();
         end(carry, release);
+        RECENT_THROWS.put(passenger,new RecentThrow(carrier.getUuid(),carrier.getWorld().getRegistryKey(),tick));
         passenger.setVelocity(look.multiply(1.25).add(0, 0.35, 0));
         net.synchro.mod.boss.BossEncounter.thrown(carrier,passenger);
         passenger.velocityModified = true;
