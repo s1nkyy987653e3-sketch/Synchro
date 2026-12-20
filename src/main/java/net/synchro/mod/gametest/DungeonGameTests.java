@@ -60,7 +60,7 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost during first recovery");
         c.runAtTick(30, () -> {
         player.setPosition(s.point(8.5,5,6.5));
-        player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES, Vec3d.ofCenter(s.lever()));
+        player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES, Vec3d.ofBottomCenter(s.lever()).add(0,0.15,0));
         var ray = net.synchro.mod.gadget.GadgetRaycast.castMagnet(player,18,net.minecraft.world.RaycastContext.ShapeType.OUTLINE);
         c.assertTrue(ray != null && ray.blockHit().getBlockPos().equals(s.lever()), "magnet ray missed lever: " + (ray==null?"unloaded":ray.blockHit().getBlockPos()+" "+s.world.getBlockState(ray.blockHit().getBlockPos())) + " aim="+player.getRotationVec(1));
         net.synchro.mod.gadget.MagnetService.onUse(player);
@@ -105,7 +105,7 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"could not pick up dummy on launch platform");
             var carry=net.synchro.mod.carry.CarryService.find(player);
             player.setYaw(-90); player.setPitch(-4);
-            c.assertTrue(player.getRotationVec(1).x>0.9, "incorrect player launch aim: "+player.getRotationVec(1));
+            c.assertTrue(player.getRotationVec(1).x>0.9, "incorrect player launch aim: "+player.getRotationVec(1)+" yaw="+player.getYaw()+" pitch="+player.getPitch()+" prevYaw="+player.prevYaw+" prevPitch="+player.prevPitch);
             c.assertTrue(net.synchro.mod.carry.CarryService.throwPassenger(player,new net.synchro.mod.network.ThrowRequestPayload(dummy.getId(),carry.token())), "throw failed");
             c.assertTrue(dummy.getVelocity().x>1,"incorrect launch impulse: "+dummy.getVelocity());
         });
