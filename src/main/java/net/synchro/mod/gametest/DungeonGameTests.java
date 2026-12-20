@@ -46,7 +46,7 @@ public final class DungeonGameTests implements FabricGameTest {
         BlockPos pos=c.getAbsolutePos(new BlockPos(2,2,2));
         player.refreshPositionAndAngles(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
         Vec3d start=player.getPos();
-        DungeonService.start(player);
+        player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource().withLevel(2).withSilent(), "synchro dungeon start");
         var run=DungeonService.find(player);
         c.assertTrue(run!=null && SessionManager.find(player.getUuid())!=null,"start did not create linked dummy");
         var dummy=run.session.second();
@@ -80,7 +80,7 @@ public final class DungeonGameTests implements FabricGameTest {
         DungeonService.tick(player.getServer());
         c.assertTrue(run.checkpoint==2 && s.world.getBlockState(s.pos(30,0,5)).isOf(Blocks.STONE_BRICKS),"second checkpoint failed: cp="+run.checkpoint+" plate="+s.world.getBlockState(s.plate())+" dummy="+dummy.getPos()+" door="+s.world.getBlockState(s.pos(25,1,5))+" pit="+s.world.getBlockState(s.pos(30,0,5)));
         BlockPos generated=s.pos(3,0,3);
-        DungeonService.leave(player);
+        player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource().withLevel(2).withSilent(), "synchro dungeon leave");
         c.assertTrue(player.getPos().squaredDistanceTo(start)<0.001,"leave did not restore original position");
         c.assertTrue(dummy.isRemoved() && DungeonService.find(player)==null,"leave leaked dummy or run");
         c.assertTrue(s.world.getBlockState(generated).isAir(),"leave did not clean generated blocks");
@@ -108,6 +108,13 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(player.getRotationVec(1).x>0.9, "incorrect player launch aim: "+player.getRotationVec(1)+" yaw="+player.getYaw()+" pitch="+player.getPitch()+" prevYaw="+player.prevYaw+" prevPitch="+player.prevPitch);
             c.assertTrue(net.synchro.mod.carry.CarryService.throwPassenger(player,new net.synchro.mod.network.ThrowRequestPayload(dummy.getId(),carry.token())), "throw failed");
             c.assertTrue(dummy.getVelocity().x>1,"incorrect launch impulse: "+dummy.getVelocity());
+        });
+        c.runAtTick(33, () -> {
+            double before=dummy.getVelocity().x;
+            dummy.fallDistance=5;
+            player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,dummy.getBoundingBox().getCenter());
+            net.synchro.mod.gadget.MagnetService.pullTick(player);
+            c.assertTrue(dummy.fallDistance==0 && dummy.getVelocity().x<before, "magnet did not catch thrown dummy through glass: "+dummy.getVelocity());
         });
         StringBuilder flight=new StringBuilder();
         for (int tick=33;tick<=39;tick++) { final int t=tick; c.runAtTick(tick, () -> flight.append(t).append(":").append(dummy.getX()-s.origin.getX()).append(",").append(dummy.getY()-s.origin.getY()).append("; ")); }

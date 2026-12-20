@@ -32,7 +32,7 @@ public final class DungeonGenerator {
         public BlockPos pos(int x, int y, int z) { return origin.add(x, y, z); }
         public Vec3d point(double x, double y, double z) { return new Vec3d(origin.getX()+x, origin.getY()+y, origin.getZ()+z); }
         public BlockPos lever() { return pos(10, 5, 8); }
-        public BlockPos plate() { return pos(27, -1, 5); }
+        public BlockPos plate() { return pos(26, -1, 4); }
         private void place(int x, int y, int z, BlockState state) { put(pos(x,y,z), state); }
         private void put(BlockPos pos, BlockState state) {
             world.setBlockState(pos, state, Block.NOTIFY_ALL);
@@ -104,6 +104,8 @@ public final class DungeonGenerator {
             if (!world.getBlockState(p).isAir() || !world.getFluidState(p).isEmpty() || world.getBlockEntity(p)!=null)
                 throw new IllegalStateException("Место для храма занято; существующие блоки не изменены.");
         }
+        // Chunk loading during preflight may have loaded entities; check again before any writes.
+        if (!world.getOtherEntities(null, box).isEmpty()) throw new IllegalStateException("Место занято существами.");
         Structure s=new Structure(world,origin);
         try {
             for (int x=0;x<LENGTH;x++) for (int z=0;z<WIDTH;z++) {
@@ -131,7 +133,7 @@ public final class DungeonGenerator {
             for (int z=4;z<=5;z++) s.place(23,6,z,Blocks.RED_CARPET.getDefaultState());
             // A rescue shelf just beyond the glass is within magnet reach, with the deeper void beyond it.
             for (int x=26;x<=28;x++) for (int z=4;z<=6;z++) s.place(x,-2,z,FLOOR);
-            s.place(27,-1,5,Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE.getDefaultState());
+            s.place(26,-1,4,Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE.getDefaultState());
             s.loadChunks();
             return s;
         } catch (RuntimeException e) { s.cleanup(); throw e; }

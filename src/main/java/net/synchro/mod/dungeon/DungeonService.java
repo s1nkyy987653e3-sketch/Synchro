@@ -53,6 +53,7 @@ public final class DungeonService {
         SessionManager.Session session=SessionManager.find(player.getUuid());
         LivingEntity other=session.partner(player.getUuid());
         DungeonGenerator.Structure structure=null;
+        Run run=null;
         try {
             if (!player.isAlive() || !other.isAlive() || player.getWorld()!=other.getWorld() || player.hasVehicle() || player.hasPassengers()
                     || other.hasVehicle() || other.hasPassengers() || find(other)!=null)
@@ -67,7 +68,7 @@ public final class DungeonService {
                 try { structure=DungeonGenerator.generate(world,origin); } catch (IllegalStateException blocked) { /* try another untouched volume */ }
             }
             if (structure==null) throw new IllegalStateException("Не найдено свободное место для храма; мир не изменён.");
-            Run run=new Run(structure,session);
+            run=new Run(structure,session);
             saveReturn(run,player);
             if (other instanceof ServerPlayerEntity second) saveReturn(run,second);
             RUNS.put(player.getUuid(),run); RUNS.put(other.getUuid(),run);
@@ -79,6 +80,16 @@ public final class DungeonService {
             player.sendMessage(Text.literal("Храм Двуликого: испытание началось."), false);
         } catch (RuntimeException ex) {
             RUNS.remove(player.getUuid()); RUNS.remove(other.getUuid());
+            if (run!=null) {
+                for (LivingEntity e : new LivingEntity[]{player,other}) if (e instanceof ServerPlayerEntity p) {
+                    ReturnPoint r=run.returns.get(p.getUuid());
+                    if (r!=null) {
+                        p.teleport(r.world(),r.pos().x,r.pos().y,r.pos().z,r.yaw(),r.pitch());
+                        p.setVelocity(Vec3d.ZERO); p.fallDistance=0;
+                        for (String tag:new ArrayList<>(p.getCommandTags())) if (tag.startsWith(TAG)) p.removeCommandTag(tag);
+                    }
+                }
+            }
             if (structure!=null) structure.cleanup();
             if (madeDummy) SessionManager.unlink(player.getUuid());
             throw ex;
@@ -86,9 +97,12 @@ public final class DungeonService {
     }
     private static void saveReturn(Run run, ServerPlayerEntity p) {
         ReturnPoint r=new ReturnPoint(p.getServerWorld(),p.getPos(),p.getYaw(),p.getPitch());
-        run.returns.put(p.getUuid(),r);
+        if (p.getCommandTags().stream().anyMatch(tag -> tag.startsWith(TAG)))
+            throw new IllegalStateException("Не восстановлено прежнее положение игрока.");
         // Persistent player tag makes interrupted/restarted runs recoverable on the next login.
-        p.addCommandTag(TAG+r.world().getRegistryKey().getValue()+"|"+r.pos().x+"|"+r.pos().y+"|"+r.pos().z+"|"+r.yaw()+"|"+r.pitch());
+        if (!p.addCommandTag(TAG+r.world().getRegistryKey().getValue()+"|"+r.pos().x+"|"+r.pos().y+"|"+r.pos().z+"|"+r.yaw()+"|"+r.pitch()))
+            throw new IllegalStateException("Не удалось сохранить исходные координаты игрока.");
+        run.returns.put(p.getUuid(),r);
     }
     public static void recoverAfterRestart(ServerPlayerEntity p) {
         for (String tag : new ArrayList<>(p.getCommandTags())) {
