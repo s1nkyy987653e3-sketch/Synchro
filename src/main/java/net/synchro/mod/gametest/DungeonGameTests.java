@@ -949,7 +949,10 @@ public final class DungeonGameTests implements FabricGameTest {
             var arena=run.trapArena; var dummy=run.session==null?null:run.session.second();
             c.assertTrue(arena!=null && dummy!=null && run.checkpoint==DungeonStage.ROOM_THREE
                     && arena.wave()==1 && arena.enemies().stream().filter(e -> e.isAlive()).count()==2,
-                    "solo arena or first wave missing");
+                    "solo arena or first wave missing: arena="+arena+" checkpoint="+run.checkpoint
+                            +" linked="+(run.session!=null)+" wave="+(arena==null?-1:arena.wave())
+                            +" alive="+(arena==null?-1:arena.enemies().stream().filter(e -> e.isAlive()).count())
+                            +" active="+(DungeonService.find(player)==run));
             var arenaBounds=new net.minecraft.util.math.Box(arena.point(1,0,1),arena.point(16,9,16));
             c.assertTrue(arenaBounds.contains(player.getPos()) && arenaBounds.contains(dummy.getPos()),
                     "participants did not arrive inside arena: "+player.getPos()+" / "+dummy.getPos());
