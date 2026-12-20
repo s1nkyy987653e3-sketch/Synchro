@@ -76,6 +76,14 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(w.getBlockState(s.pos(25,7,4)).isOf(Blocks.GLASS),"missing glass divider");
         c.assertTrue(w.getBlockState(s.pos(30,0,5)).isAir(),"pit was filled");
         c.assertTrue(w.getBlockState(s.plate()).isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE),"plate missing");
+        c.assertTrue(w.getBlockState(s.pos(50,0,8)).isOf(Blocks.STONE_BRICKS),"arena floor missing");
+        c.assertTrue(w.getBlockState(s.pos(59,5,8)).isOf(Blocks.POLISHED_DEEPSLATE)
+                && w.getBlockState(s.pos(50,5,16)).isOf(Blocks.POLISHED_DEEPSLATE),"arena walls missing");
+        c.assertTrue(w.getBlockState(s.pos(42,1,5)).isOf(Blocks.POLISHED_DEEPSLATE),"arena entrance is not initially closed");
+        w.setBlockState(s.pos(42,2,5),Blocks.DIAMOND_BLOCK.getDefaultState());
+        c.assertTrue(!s.openArenaDoor() && w.getBlockState(s.pos(42,1,5)).isOf(Blocks.POLISHED_DEEPSLATE),"modified arena door was partially opened");
+        w.setBlockState(s.pos(42,2,5),Blocks.POLISHED_DEEPSLATE.getDefaultState());
+        c.assertTrue(s.openArenaDoor() && w.getBlockState(s.pos(42,1,5)).isAir(),"arena entrance did not open");
         BlockPos changed=s.pos(2,0,2);
         w.setBlockState(changed,Blocks.DIAMOND_BLOCK.getDefaultState());
         s.cleanup();

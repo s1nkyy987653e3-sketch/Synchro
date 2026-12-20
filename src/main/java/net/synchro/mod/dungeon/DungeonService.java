@@ -265,6 +265,7 @@ public final class DungeonService {
             if (run.checkpoint==0 && lever.isOf(Blocks.LEVER) && lever.get(LeverBlock.POWERED) && s.openFirstDoor()) {
                 run.checkpoint=1; run.session.first().sendMessage(Text.literal("Чекпоинт 1 активирован."),true);
             }
+            if (run.checkpoint>=2) s.openArenaDoor();
             var plate=s.world.getBlockState(s.plate());
             // Require a participant physically on the plate; remote magnet activation cannot skip the puzzle.
             if (run.checkpoint==1 && plate.isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE)

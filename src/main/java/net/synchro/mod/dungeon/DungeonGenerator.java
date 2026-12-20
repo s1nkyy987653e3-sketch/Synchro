@@ -17,7 +17,7 @@ import net.minecraft.util.math.Vec3d;
 
 /** Builds only into a completely empty volume; never clears pre-existing blocks. */
 public final class DungeonGenerator {
-    public static final int LENGTH = 43, WIDTH = 11, HEIGHT = 12;
+    public static final int LENGTH = 60, WIDTH = 17, HEIGHT = 12;
     private static final BlockState WALL = Blocks.POLISHED_DEEPSLATE.getDefaultState();
     private static final ChunkTicketType<Long> TICKET = ChunkTicketType.create("synchro_dungeon", Comparator.<Long>naturalOrder());
     private static final BlockState FLOOR = Blocks.STONE_BRICKS.getDefaultState();
@@ -70,6 +70,15 @@ public final class DungeonGenerator {
             }
             for (int y=1;y<=3;y++) for (int z=5;z<=7;z++) removeOwned(pos(25,y,z));
             for (int x=26;x<=33;x++) for (int z=5;z<=7;z++) place(x,0,z,FLOOR);
+            return true;
+        }
+        /** Open the arena entrance only if every door block is still ours. */
+        public boolean openArenaDoor() {
+            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) {
+                BlockPos p=pos(42,y,z); BlockState old=placed.get(p);
+                if (old == null ? !world.getBlockState(p).isAir() : !world.getBlockState(p).isOf(old.getBlock())) return false;
+            }
+            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) removeOwned(pos(42,y,z));
             return true;
         }
         public void resetLever() {
@@ -127,12 +136,23 @@ public final class DungeonGenerator {
         if (!world.getOtherEntities(null, box).isEmpty()) throw new IllegalStateException("Место занято существами.");
         Structure s=new Structure(world,origin);
         try {
-            for (int x=0;x<LENGTH;x++) for (int z=0;z<WIDTH;z++) {
+            for (int x=0;x<43;x++) for (int z=0;z<11;z++) {
                 if (x<=25 || x>=34 || z==0 || z==10) s.place(x,0,z,FLOOR);
             }
             // Side walls contain players without filling the pit.
-            for (int x=0;x<LENGTH;x++) for (int y=1;y<=10;y++) { s.place(x,y,0,WALL); s.place(x,y,10,WALL); }
+            for (int x=0;x<43;x++) for (int y=1;y<=10;y++) { s.place(x,y,0,WALL); s.place(x,y,10,WALL); }
             for (int z=1;z<10;z++) for (int y=1;y<=10;y++) { s.place(0,y,z,WALL); s.place(42,y,z,WALL); }
+            // A separate 17 by 17 enclosed arena follows room 2. The original end
+            // wall remains the door, so the previous puzzles retain their geometry.
+            for (int x=43;x<60;x++) for (int z=0;z<17;z++) {
+                s.place(x,0,z,FLOOR);
+                s.place(x,11,z,WALL);
+                if (x==59 || z==0 || z==16)
+                    for (int y=1;y<=10;y++) s.place(x,y,z,WALL);
+            }
+            for (int z=11;z<17;z++) for (int y=1;y<=10;y++) s.place(42,y,z,WALL);
+            for (int x : new int[]{45,49,53,57}) for (int z : new int[]{2,6,10,14})
+                s.place(x,11,z,Blocks.GLOWSTONE.getDefaultState());
             // Four-block wall, with an isolated lever behind a barred cage.
             for (int z=1;z<10;z++) for (int y=1;y<=4;y++) s.place(8,y,z,WALL);
             for (int y=1;y<=10;y++) for (int z=1;z<10;z++) s.place(14,y,z,WALL);
