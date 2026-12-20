@@ -17,7 +17,37 @@ jobs:
       - name: Enable Gradle wrapper
         run: chmod +x gradlew
       - name: Build and test
-        run: ./gradlew build --no-daemon
+        run: |
+          set -o pipefail
+          ./gradlew build --no-daemon 2>&1 | tee build.log || {
+            python3 - <<'PYBUILD'
+          from pathlib import Path
+          text = '\n'.join(Path('build.log').read_text(errors='replace').splitlines()[-100:])
+          for index in range(0, len(text), 3000):
+              print('::error title=Build log::' + text[index:index + 3000].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
+          PYBUILD
+            exit 1
+          }
+      - name: Inspect vanilla damage packet handling
+        run: |
+          python3 - <<'PYCODE'
+          import glob, subprocess, zipfile
+          candidates = glob.glob('/home/runner/.gradle/caches/fabric-loom/**/*.jar', recursive=True)
+          for jar in candidates:
+              try:
+                  with zipfile.ZipFile(jar) as f:
+                      if 'net/minecraft/client/network/ClientPlayNetworkHandler.class' not in f.namelist() or 'net/minecraft/entity/LivingEntity.class' not in f.namelist(): continue
+                  for cls, name in [('net.minecraft.client.network.ClientPlayNetworkHandler','onEntityDamage'),('net.minecraft.entity.LivingEntity','onDamaged')]:
+                      out = subprocess.check_output(['javap','-p','-c','-classpath',jar,cls], text=True)
+                      start = out.find(' '+name+'(')
+                      if start >= 0:
+                          start = out.rfind('\n', 0, start)
+                          end = out.find('\n  ',start + 4)
+                          text = out[start:end if end >= 0 else None]
+                          print('::notice title=Vanilla bytecode::' + text.replace('%','%25').replace('\n','%0A'))
+                  break
+              except (OSError, zipfile.BadZipFile): pass
+          PYCODE
       - name: Run dummy GameTests
         timeout-minutes: 5
         run: |
@@ -37,7 +67,7 @@ jobs:
           import xml.etree.ElementTree as ET
           root = ET.parse('build/gametest-results.xml').getroot()
           cases = root.findall('.//testcase')
-          if len(cases) < 2 or any(case.find('failure') is not None or case.find('error') is not None for case in cases):
+          if len(cases) < 4 or any(case.find('failure') is not None or case.find('error') is not None for case in cases):
               raise SystemExit('GameTests did not all pass')
           print(f'{len(cases)} GameTests passed')
           PYTEST

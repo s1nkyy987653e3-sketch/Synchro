@@ -7,6 +7,7 @@ import java.util.UUID;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.synchro.mod.entity.SynchroDummyEntity;
+import net.synchro.mod.carry.CarryService;
 import net.synchro.mod.soul.SharedHealth;
 
 /** Transient sessions. All methods must be called on the server thread. */
@@ -39,6 +40,7 @@ public final class SessionManager {
     private static Session unlink(UUID participant, boolean removeDummy) {
         Session session = BY_PLAYER.get(participant);
         if (session != null) {
+            CarryService.releaseSession(session);
             BY_PLAYER.remove(session.first().getUuid(), session);
             BY_PLAYER.remove(session.second().getUuid(), session);
             if (removeDummy && session.second() instanceof SynchroDummyEntity dummy && !dummy.isRemoved()) dummy.discard();

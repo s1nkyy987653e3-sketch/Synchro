@@ -5,6 +5,15 @@ import static net.minecraft.server.command.CommandManager.literal;
 import com.mojang.brigadier.Command;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.util.ActionResult;
+import net.synchro.mod.carry.CarryService;
+import net.synchro.mod.network.CarryStatePayload;
+import net.synchro.mod.network.ThrowRequestPayload;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
@@ -31,10 +40,27 @@ public final class SynchroMod implements ModInitializer {
         });
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
             var session = SessionManager.find(player.getUuid());
-            if (session != null && session.second() instanceof SynchroDummyEntity) SessionManager.unlink(player.getUuid());
+            if (session != null) {
+                CarryService.releaseSession(session);
+                if (session.second() instanceof SynchroDummyEntity) SessionManager.unlink(player.getUuid());
+            }
         });
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> SessionManager.unlink(oldPlayer.getUuid()));
         PayloadTypeRegistry.playS2C().register(SoulStatePayload.ID, SoulStatePayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(CarryStatePayload.ID, CarryStatePayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(ThrowRequestPayload.ID, ThrowRequestPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(ThrowRequestPayload.ID,
+                (payload, context) -> CarryService.throwPassenger(context.player(), payload));
+        ServerTickEvents.END_SERVER_TICK.register(CarryService::tick);
+        EntityTrackingEvents.START_TRACKING.register(CarryService::onTracking);
+        UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+            if (!(entity instanceof LivingEntity target) || hand != net.minecraft.util.Hand.MAIN_HAND || !player.getMainHandStack().isEmpty()) return ActionResult.PASS;
+            if (world.isClient) return ActionResult.PASS;
+            if (!(player instanceof ServerPlayerEntity serverPlayer)) return ActionResult.PASS;
+            var session = SessionManager.find(serverPlayer.getUuid());
+            if (session == null || session.partner(serverPlayer.getUuid()) != target) return ActionResult.PASS;
+            return CarryService.pickup(serverPlayer, target, hand) ? ActionResult.SUCCESS : ActionResult.FAIL;
+        });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SoulLinkService.disconnect(handler.player, server));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> SessionManager.clear());
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->

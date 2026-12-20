@@ -13,11 +13,16 @@
       "net.synchro.mod.client.SynchroClient"
     ],
     "fabric-gametest": [
-      "net.synchro.mod.gametest.DummyGameTests"
+      "net.synchro.mod.gametest.DummyGameTests",
+      "net.synchro.mod.gametest.CarryGameTests"
     ]
   },
   "mixins": [
-    "synchro.mixins.json"
+    "synchro.mixins.json",
+    {
+      "config": "synchro.client.mixins.json",
+      "environment": "client"
+    }
   ],
   "depends": {
     "fabricloader": ">=0.15.11",

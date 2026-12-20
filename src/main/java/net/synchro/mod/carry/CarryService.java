@@ -1,0 +1,155 @@
+package net.synchro.mod.carry;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.UUID;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
+import net.synchro.mod.network.CarryStatePayload;
+import net.synchro.mod.network.ThrowRequestPayload;
+import net.synchro.mod.session.SessionManager;
+import net.synchro.mod.session.SessionManager.Session;
+
+/** Server-thread confined. One unique token per mount prevents stale throw requests. */
+public final class CarryService {
+    private static final Map<UUID, Carry> CARRIES = new HashMap<>();
+    private static long nextToken;
+    private static final double MAX_REACH_SQUARED = 9.0;
+    private CarryService() {}
+    public record Carry(ServerPlayerEntity carrier, LivingEntity passenger, Session session, long token) {}
+
+    public static Carry find(ServerPlayerEntity carrier) { return CARRIES.get(carrier.getUuid()); }
+    public static boolean isCarrying(Entity carrier, Entity passenger) {
+        if (!(carrier instanceof ServerPlayerEntity player)) return false;
+        Carry carry = find(player);
+        return carry != null && carry.passenger() == passenger && passenger.getVehicle() == carrier;
+    }
+
+    public static boolean pickup(ServerPlayerEntity carrier, LivingEntity passenger, Hand hand) {
+        Session session = SessionManager.find(carrier.getUuid());
+        if (hand != Hand.MAIN_HAND || !carrier.getMainHandStack().isEmpty() || session == null
+                || session.partner(carrier.getUuid()) != passenger || carrier == passenger
+                || !carrier.isAlive() || !passenger.isAlive() || carrier.isSpectator()
+                || passenger instanceof PlayerEntity player && player.isSpectator()
+                || carrier.getWorld() != passenger.getWorld() || carrier.squaredDistanceTo(passenger) > MAX_REACH_SQUARED
+                || !carrier.canSee(passenger) || carrier.isSneaking() || carrier.hasVehicle() || carrier.hasPassengers()
+                || passenger.hasVehicle() || passenger.hasPassengers() || find(carrier) != null) return false;
+        // Check the passenger's entire bounding box at shoulder height before mounting.
+        Vec3d shoulder = carrier.getPos().add(0, carrier.getHeight() + 0.05, 0);
+        if (!spaceFor(passenger, shoulder)) return false;
+        if (!passenger.startRiding(carrier)) return false;
+        Carry carry = new Carry(carrier, passenger, session, ++nextToken);
+        CARRIES.put(carrier.getUuid(), carry);
+        publish(carry, true);
+        return true;
+    }
+
+    public static boolean throwPassenger(ServerPlayerEntity carrier, ThrowRequestPayload request) {
+        Carry carry = find(carrier);
+        if (!valid(carry) || carry.token() != request.token() || carry.passenger().getId() != request.passengerId()
+                || carrier.isSpectator() || carrier.isSneaking()) return false;
+        Vec3d look = carrier.getRotationVec(1.0f);
+        Vec3d horizontal = new Vec3d(look.x, 0, look.z).normalize();
+        if (horizontal.lengthSquared() < 1.0e-6) horizontal = new Vec3d(0, 0, 1);
+        Vec3d release = carrier.getPos().add(horizontal.multiply(1.0)).add(0, carrier.getHeight() + 0.1, 0);
+        if (!spaceFor(carry.passenger(), release)) return false;
+        LivingEntity passenger = carry.passenger();
+        end(carry, release);
+        passenger.setVelocity(look.multiply(1.25).add(0, 0.35, 0));
+        passenger.velocityModified = true;
+        if (passenger instanceof ServerPlayerEntity player && player.networkHandler != null) {
+            player.networkHandler.sendPacket(new EntityVelocityUpdateS2CPacket(passenger));
+        }
+        return true;
+    }
+
+    public static void tick(MinecraftServer server) {
+        for (Carry carry : new ArrayList<>(CARRIES.values())) {
+            if (carry.carrier().getServer() != server) continue;
+            if (!valid(carry)) {
+                end(carry, null);
+            } else if (carry.carrier().isSneaking()) {
+                Vec3d landing = findLanding(carry);
+                if (landing != null) end(carry, landing);
+            }
+        }
+    }
+
+    public static void releaseSession(Session session) {
+        for (Carry carry : new ArrayList<>(CARRIES.values())) {
+            if (carry.session() == session) end(carry, findLanding(carry));
+        }
+    }
+
+    public static void onTracking(Entity tracked, ServerPlayerEntity viewer) {
+        for (Carry carry : CARRIES.values()) {
+            if (tracked == carry.carrier() || tracked == carry.passenger()) send(viewer, state(carry, true));
+        }
+    }
+
+    private static boolean valid(Carry c) {
+        return c != null && c.carrier().isAlive() && c.passenger().isAlive()
+                && !c.carrier().isRemoved() && !c.passenger().isRemoved()
+                && c.passenger().getVehicle() == c.carrier()
+                && c.carrier().getWorld() == c.passenger().getWorld()
+                && SessionManager.find(c.carrier().getUuid()) == c.session()
+                && c.session().partner(c.carrier().getUuid()) == c.passenger();
+    }
+
+    private static void end(Carry carry, Vec3d release) {
+        if (!CARRIES.remove(carry.carrier().getUuid(), carry)) return;
+        if (carry.passenger().getVehicle() == carry.carrier()) {
+            carry.passenger().stopRiding();
+            if (release != null && !carry.passenger().isRemoved()) carry.passenger().requestTeleport(release.x, release.y, release.z);
+        }
+        publish(carry, false);
+    }
+
+    private static Vec3d findLanding(Carry carry) {
+        ServerWorld world = carry.carrier().getServerWorld();
+        double[][] offsets = {{1.2, 0}, {-1.2, 0}, {0, 1.2}, {0, -1.2}};
+        for (double[] offset : offsets) {
+            Vec3d pos = carry.carrier().getPos().add(offset[0], 0, offset[1]);
+            BlockPos feet = BlockPos.ofFloored(pos);
+            BlockPos floor = feet.down();
+            if (world.isChunkLoaded(feet) && world.isChunkLoaded(floor)
+                    && world.getBlockState(floor).isSolidBlock(world, floor)
+                    && world.getFluidState(feet).isEmpty() && world.getFluidState(feet.up()).isEmpty()
+                    && spaceFor(carry.passenger(), pos)) return pos;
+        }
+        return null;
+    }
+
+    private static boolean spaceFor(LivingEntity passenger, Vec3d pos) {
+        Box box = passenger.getBoundingBox().offset(pos.subtract(passenger.getPos()));
+        return passenger.getWorld().isSpaceEmpty(passenger, box);
+    }
+
+    private static CarryStatePayload state(Carry c, boolean active) {
+        return new CarryStatePayload(c.carrier().getId(), active ? c.passenger().getId() : -1, active ? c.token() : 0);
+    }
+    private static void send(ServerPlayerEntity player, CarryStatePayload payload) {
+        if (player.networkHandler != null && ServerPlayNetworking.canSend(player, CarryStatePayload.ID)) ServerPlayNetworking.send(player, payload);
+    }
+    private static void publish(Carry carry, boolean active) {
+        HashSet<ServerPlayerEntity> viewers = new HashSet<>(PlayerLookup.tracking(carry.carrier()));
+        viewers.add(carry.carrier());
+        if (carry.passenger() instanceof ServerPlayerEntity player) viewers.add(player);
+        CarryStatePayload payload = state(carry, active);
+        viewers.forEach(player -> send(player, payload));
+    }
+}

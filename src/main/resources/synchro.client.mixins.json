@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "net.synchro.mod.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["EntityCarryClientMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

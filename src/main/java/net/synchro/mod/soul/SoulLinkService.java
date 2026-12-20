@@ -4,6 +4,8 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.network.packet.s2c.play.EntityDamageS2CPacket;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.synchro.mod.entity.SynchroDummyEntity;
@@ -50,6 +52,9 @@ public final class SoulLinkService {
         boolean partnerWasAlive = partner.isAlive();
         actor.setHealth(health);
         partner.setHealth(health);
+        if (source != null && partner.getWorld() instanceof ServerWorld world) {
+            world.getChunkManager().sendToNearbyPlayers(partner, new EntityDamageS2CPacket(partner, source));
+        }
         if (actor instanceof ServerPlayerEntity player) send(player, health);
         if (partner instanceof ServerPlayerEntity player) send(player, health);
         if (health <= 0.0f && source != null) {
