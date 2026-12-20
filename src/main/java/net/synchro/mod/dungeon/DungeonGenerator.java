@@ -80,7 +80,7 @@ public final class DungeonGenerator {
             throw new IllegalStateException("Недостаточно высоты для храма.");
         if (!world.getWorldBorder().contains(origin.add(-2,0,-2)) || !world.getWorldBorder().contains(origin.add(LENGTH+2,0,WIDTH+2)))
             throw new IllegalStateException("Храм выходит за границу мира.");
-        Box box = new Box(origin.add(-2,-5,-2), origin.add(LENGTH+3,HEIGHT+2,WIDTH+3));
+        Box box = new Box(Vec3d.of(origin.add(-2,-5,-2)), Vec3d.of(origin.add(LENGTH+3,HEIGHT+2,WIDTH+3)));
         if (!world.getOtherEntities(null, box).isEmpty()) throw new IllegalStateException("Место занято существами.");
         for (int x=-2;x<=LENGTH+2;x++) for (int z=-2;z<=WIDTH+2;z++) for (int y=-5;y<=HEIGHT+1;y++) {
             BlockPos p=origin.add(x,y,z);
