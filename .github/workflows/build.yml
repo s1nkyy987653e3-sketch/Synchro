@@ -26,8 +26,9 @@ jobs:
             python3 - <<'PYLOG'
           from pathlib import Path
           text = '\n'.join(Path('gametest.log').read_text(errors='replace').splitlines()[-180:])
-          text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-          print('::error title=GameTest log::' + text)
+          for index in range(0, len(text), 3000):
+              part = text[index:index + 3000].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print('::error title=GameTest log::' + part)
           PYLOG
             exit 1
           }
