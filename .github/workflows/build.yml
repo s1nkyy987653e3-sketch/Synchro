@@ -36,7 +36,10 @@ jobs:
             python3 - <<'PYLOG'
           from pathlib import Path
           report = Path('build/gametest-results.xml')
-          text = (report.read_text(errors='replace') + '\n' if report.exists() else '') + '\n'.join(Path('gametest.log').read_text(errors='replace').splitlines()[-120:])
+          lines = Path('gametest.log').read_text(errors='replace').splitlines()
+          issues = [i for i, line in enumerate(lines) if '[ERROR]' in line or 'Cannot prepare' in line or 'Exception:' in line]
+          diagnostics = '\n'.join('\n'.join(lines[max(0,i-2):min(len(lines),i+24)]) for i in issues)
+          text = (report.read_text(errors='replace') + '\n' if report.exists() else '') + diagnostics + '\n' + '\n'.join(lines[-120:])
           for index in range(0, len(text), 3000):
               part = text[index:index + 3000].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
               print('::error title=GameTest log::' + part)
