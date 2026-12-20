@@ -44,6 +44,7 @@ public final class GrappleService {
             return true;
         }
         if (player.hasVehicle() || player.hasPassengers() || player.isSneaking()) return false;
+        if (net.synchro.mod.boss.BossEncounter.grapple(player)) return true;
         GadgetRaycast.Ray ray = GadgetRaycast.cast(player, RANGE, RaycastContext.ShapeType.COLLIDER);
         if (ray == null || ray.blockHit().getType() != HitResult.Type.BLOCK) return false;
         BlockHitResult hit = ray.blockHit();

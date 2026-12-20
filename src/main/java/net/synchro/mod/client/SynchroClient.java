@@ -19,6 +19,7 @@ public final class SynchroClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         EntityRendererRegistry.register(SynchroEntities.DUMMY, HuskEntityRenderer::new);
+        EntityRendererRegistry.register(SynchroEntities.TWO_FACED, net.minecraft.client.render.entity.IronGolemEntityRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(SoulStatePayload.ID,
                 (payload, context) -> context.client().execute(() -> latest = payload));
         ClientPlayNetworking.registerGlobalReceiver(CarryStatePayload.ID,

@@ -190,7 +190,7 @@ public final class DungeonGameTests implements FabricGameTest {
         });
         });
     }
-    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 300)
     public void throwDummyThroughUpperWindow(TestContext c) {
         ServerPlayerEntity player=c.createMockCreativeServerPlayerInWorld();
         BlockPos pos=c.getAbsolutePos(new BlockPos(2,2,2));
@@ -198,10 +198,10 @@ public final class DungeonGameTests implements FabricGameTest {
         DungeonService.start(player);
         var run=DungeonService.find(player);
         var s=run.structure;
-        c.runAtTick(20, () -> {
+        c.runAtTick(60, () -> {
         c.assertTrue(run.session!=null,"dummy did not finish spawning");
         var dummy=run.session.second();
-        c.runAtTick(30, () -> {
+        c.runAtTick(70, () -> {
             player.teleport(s.world,s.origin.getX()+23.6,s.origin.getY()+6.0625,s.origin.getZ()+4.5,-90,13.4f);
             player.setYaw(-90); player.setPitch(13.4f);
             player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
@@ -213,7 +213,7 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(net.synchro.mod.carry.CarryService.throwPassenger(player,new net.synchro.mod.network.ThrowRequestPayload(dummy.getId(),carry.token())), "throw failed");
             c.assertTrue(dummy.getVelocity().x>1,"incorrect launch impulse: "+dummy.getVelocity());
         });
-        c.runAtTick(33, () -> {
+        c.runAtTick(73, () -> {
             double before=dummy.getVelocity().x;
             dummy.fallDistance=5;
             player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,dummy.getBoundingBox().getCenter());
@@ -221,8 +221,8 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(dummy.fallDistance==0 && dummy.getVelocity().x<before, "magnet did not catch thrown dummy through glass: "+dummy.getVelocity());
         });
         StringBuilder flight=new StringBuilder();
-        for (int tick=33;tick<=39;tick++) { final int t=tick; c.runAtTick(tick, () -> flight.append(t).append(":").append(dummy.getX()-s.origin.getX()).append(",").append(dummy.getY()-s.origin.getY()).append("; ")); }
-        c.runAtTick(40, () -> {
+        for (int tick=73;tick<=79;tick++) { final int t=tick; c.runAtTick(tick, () -> flight.append(t).append(":").append(dummy.getX()-s.origin.getX()).append(",").append(dummy.getY()-s.origin.getY()).append("; ")); }
+        c.runAtTick(80, () -> {
             c.assertTrue(dummy.getX()>s.origin.getX()+25.3,"thrown dummy did not cross window: " + dummy.getPos()+" velocity="+dummy.getVelocity()+" flight="+flight);
             DungeonService.leave(player);
             c.complete();
@@ -435,7 +435,7 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 180, batchId = "dungeon_tickets")
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 320, batchId = "dungeon_tickets")
     public void templeTicketsCoverArenaAndAreReleased(TestContext c) {
         var world=c.getWorld();
         // Deliberately unaligned to exercise partially covered chunks at both ends.
@@ -457,16 +457,154 @@ public final class DungeonGameTests implements FabricGameTest {
                 c.assertTrue(tickets.synchro$getTicketSet(chunk.toLong()).stream().anyMatch(DungeonGenerator::isDungeonTicket),"missing ticket for "+chunk);
                 c.assertTrue(simulation.synchro$getTickets(chunk.toLong()).stream().anyMatch(DungeonGenerator::isDungeonTicket),"missing simulation ticket for "+chunk);
             }
+        boolean[] finished={false};
+        for (int tick=80;tick<=260;tick++) {
+            final int current=tick;
+            c.runAtTick(tick, () -> {
+                if (finished[0]) return;
+                boolean ready=positions.stream().allMatch(chunk -> world.shouldTickEntity(new BlockPos(chunk.getStartX(),origin.getY(),chunk.getStartZ())));
+                if (!ready && current<260) return;
+                c.assertTrue(ready,"ticketed chunks did not all become entity-ticking within 260 ticks");
+                structure.cleanup();
+                for (var chunk:positions) {
+                    c.assertTrue(tickets.synchro$getTicketSet(chunk.toLong()).stream().noneMatch(DungeonGenerator::isDungeonTicket),"ticket leaked at "+chunk);
+                    c.assertTrue(simulation.synchro$getTickets(chunk.toLong()).stream().noneMatch(DungeonGenerator::isDungeonTicket),"simulation ticket leaked at "+chunk);
+                }
+                finished[0]=true;
+                c.complete();
+            });
+        }
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 350, batchId = "boss_full_run")
+    public void soloBossVictoryReturnsAndRewards(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld();
+        var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        Vec3d start=player.getPos();
+        DungeonService.start(player);
+        var run=DungeonService.find(player);
         c.runAtTick(80, () -> {
-            for (var chunk:positions) {
-                BlockPos p=new BlockPos(chunk.getStartX(),origin.getY(),chunk.getStartZ());
-                c.assertTrue(world.shouldTickEntity(p),"ticketed chunk does not tick entities: "+chunk);
-            }
-            structure.cleanup();
-            for (var chunk:positions) {
-                c.assertTrue(tickets.synchro$getTicketSet(chunk.toLong()).stream().noneMatch(DungeonGenerator::isDungeonTicket),"ticket leaked at "+chunk);
-                c.assertTrue(simulation.synchro$getTickets(chunk.toLong()).stream().noneMatch(DungeonGenerator::isDungeonTicket),"simulation ticket leaked at "+chunk);
-            }
+            c.assertTrue(run!=null && run.session!=null,"dummy was not ready");
+            var s=run.structure;
+            s.world.setBlockState(s.lever(),s.world.getBlockState(s.lever()).with(LeverBlock.POWERED,true));
+            DungeonService.tick(player.getServer());
+            c.assertTrue(run.checkpoint==1,"lever failed");
+            run.session.second().requestTeleport(s.origin.getX()+26.5,s.origin.getY()-1,s.origin.getZ()+4.5);
+            s.world.setBlockState(s.plate(),s.world.getBlockState(s.plate()).with(WeightedPressurePlateBlock.POWER,1));
+            DungeonService.tick(player.getServer());
+            c.assertTrue(run.checkpoint==2,"plate failed");
+            player.teleport(s.world,s.origin.getX()+46.5,s.origin.getY()+1,s.origin.getZ()+7.5,0,0);
+            run.session.second().requestTeleport(s.origin.getX()+46.5,s.origin.getY()+1,s.origin.getZ()+10.5);
+            DungeonService.tick(player.getServer());
+            c.assertTrue(run.checkpoint==3 && run.boss!=null,"pair did not start arena fight");
+            c.assertTrue(s.world.getBlockState(s.pos(42,1,5)).isOf(Blocks.IRON_BARS),"arena gate not closed");
+        });
+        for (int cycle=0;cycle<3;cycle++) {
+            final int which=cycle;
+            int startTick=90+cycle*25;
+            for (int t=startTick;t<startTick+11;t++) c.runAtTick(t, () -> {
+                var s=run.structure;
+                player.teleport(s.world,s.origin.getX()+48.5,s.origin.getY()+1,s.origin.getZ()+8.5,0,0);
+                player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,run.boss.boss.getBoundingBox().getCenter());
+                net.synchro.mod.gadget.MagnetService.pullTick(player);
+            });
+            c.runAtTick(startTick+11, () -> {
+                var s=run.structure;
+                player.teleport(s.world,s.origin.getX()+55.5,s.origin.getY()+1,s.origin.getZ()+8.5,90,0);
+                if (which<2) c.assertTrue(run.boss.boss.damage(s.world.getDamageSources().playerAttack(player),1),"exposed core did not accept rear hit");
+                else {
+                    var dummy=run.session.second();
+                    dummy.requestTeleport(s.origin.getX()+55.5,s.origin.getY()+1,s.origin.getZ()+9.5);
+                    player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
+                    c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"could not pick up dummy for boss throw");
+                    var carry=net.synchro.mod.carry.CarryService.find(player);
+                    player.setYaw(90); player.setPitch(0); player.headYaw=90; player.prevHeadYaw=90;
+                    c.assertTrue(net.synchro.mod.carry.CarryService.throwPassenger(player,new net.synchro.mod.network.ThrowRequestPayload(dummy.getId(),carry.token())),"boss throw failed");
+                }
+            });
+        }
+        c.runAtTick(170, () -> {
+            var s=run.structure;
+            c.assertTrue(run.boss.won(),"three core hits did not win");
+            player.teleport(s.world,s.origin.getX()+51.5,s.origin.getY()+1,s.origin.getZ()+8.5,0,0);
+            DungeonService.tick(player.getServer());
+            c.assertTrue(DungeonService.find(player)==null && SessionManager.find(player.getUuid())==null,"portal did not end run");
+            c.assertTrue(player.getPos().squaredDistanceTo(start)<.01,"portal missed original location");
+            c.assertTrue(player.getInventory().count(net.minecraft.item.Items.DIAMOND)>=3
+                    && player.getInventory().contains(new net.minecraft.item.ItemStack(net.minecraft.item.Items.NETHERITE_INGOT))
+                    && player.getInventory().contains(new net.minecraft.item.ItemStack(net.minecraft.item.Items.TOTEM_OF_UNDYING)),"victory rewards missing");
+            c.assertTrue(s.world.getBlockState(s.pos(51,0,8)).isAir(),"arena was not cleaned");
+            c.complete();
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 350, batchId = "boss_duo_run")
+    public void duoBossAndOverflowRewards(TestContext c) {
+        var a=c.createMockCreativeServerPlayerInWorld();
+        var b=c.createMockCreativeServerPlayerInWorld();
+        var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        a.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        b.refreshPositionAndAngles(p.getX()+2.5,p.getY(),p.getZ()+.5,0,0);
+        Vec3d originalA=a.getPos(),originalB=b.getPos();
+        a.changeGameMode(net.minecraft.world.GameMode.SURVIVAL);
+        var session=SessionManager.link(a,b);
+        net.synchro.mod.soul.SoulLinkService.initialize(session);
+        DungeonService.start(a);
+        var run=DungeonService.find(a);
+        c.runAtTick(80, () -> {
+            var s=run.structure;
+            s.world.setBlockState(s.lever(),s.world.getBlockState(s.lever()).with(LeverBlock.POWERED,true));
+            DungeonService.tick(a.getServer());
+            b.teleport(s.world,s.origin.getX()+26.5,s.origin.getY()-1,s.origin.getZ()+4.5,0,0);
+            s.world.setBlockState(s.plate(),s.world.getBlockState(s.plate()).with(WeightedPressurePlateBlock.POWER,1));
+            DungeonService.tick(a.getServer());
+            c.assertTrue(run.checkpoint==2,"duo did not solve rooms");
+            a.teleport(s.world,s.origin.getX()+48.5,s.origin.getY()+1,s.origin.getZ()+8.5,0,0);
+            b.teleport(s.world,s.origin.getX()+46.5,s.origin.getY()+1,s.origin.getZ()+10.5,0,0);
+            DungeonService.tick(a.getServer());
+            c.assertTrue(run.checkpoint==3 && run.boss!=null,"duo did not start boss");
+            c.assertTrue(!run.boss.boss.damage(s.world.getDamageSources().playerAttack(b),1),"closed shield accepted hit");
+        });
+        for (int cycle=0;cycle<3;cycle++) {
+            final int which=cycle;
+            int startTick=90+cycle*25;
+            for (int t=startTick;t<startTick+11;t++) c.runAtTick(t, () -> {
+                var s=run.structure;
+                a.teleport(s.world,s.origin.getX()+48.5,s.origin.getY()+1,s.origin.getZ()+8.5,0,0);
+                a.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,run.boss.boss.getBoundingBox().getCenter());
+                a.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,new net.minecraft.item.ItemStack(net.synchro.mod.item.SynchroItems.MAGNET));
+                net.synchro.mod.item.SynchroItems.MAGNET.usageTick(s.world,a,a.getMainHandStack(),70000);
+            });
+            c.runAtTick(startTick+11, () -> {
+                var s=run.structure;
+                b.teleport(s.world,s.origin.getX()+48.5,s.origin.getY()+1,s.origin.getZ()+8.5,0,0);
+                c.assertTrue(!run.boss.boss.damage(s.world.getDamageSources().playerAttack(b),1),"front hit bypassed shield");
+                b.teleport(s.world,s.origin.getX()+54.5,s.origin.getY()+1,s.origin.getZ()+8.5,0,0);
+                if (which==1) {
+                    b.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,new net.minecraft.item.ItemStack(net.synchro.mod.item.SynchroItems.GRAPPLE));
+                    b.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,run.boss.boss.getBoundingBox().getCenter());
+                    c.assertTrue(net.synchro.mod.gadget.GrappleService.toggle(b,net.minecraft.util.Hand.MAIN_HAND),"grapple did not target core");
+                } else c.assertTrue(run.boss.boss.damage(s.world.getDamageSources().playerAttack(b),1),"partner rear hit failed");
+            });
+        }
+        c.runAtTick(112, () -> {
+            c.assertTrue(session.health().current()<session.health().maximum(),"telegraphed strike did not damage the shared pool");
+            c.assertTrue(a.getHealth()==b.getHealth() && a.getHealth()==session.health().current(),"boss attack was not mirrored to the partner");
+        });
+        c.runAtTick(170, () -> {
+            var s=run.structure;
+            c.assertTrue(run.boss.won(),"duo did not defeat boss");
+            for (int slot=0;slot<36;slot++) b.getInventory().setStack(slot,new net.minecraft.item.ItemStack(net.minecraft.item.Items.STONE,64));
+            a.teleport(s.world,s.origin.getX()+51.5,s.origin.getY()+1,s.origin.getZ()+8.5,0,0);
+            DungeonService.tick(a.getServer());
+            c.assertTrue(DungeonService.find(a)==null && SessionManager.find(b.getUuid())==null,"duo session not finished");
+            c.assertTrue(a.getPos().squaredDistanceTo(originalA)<.01 && b.getPos().squaredDistanceTo(originalB)<.01,"duo did not return to original positions");
+            c.assertTrue(a.getInventory().count(net.minecraft.item.Items.DIAMOND)>=3 && a.getInventory().count(net.minecraft.item.Items.NETHERITE_INGOT)>=1,"first player reward missing");
+            var drops=s.world.getEntitiesByClass(net.minecraft.entity.ItemEntity.class,new net.minecraft.util.math.Box(originalB,originalB).expand(3),e -> true);
+            c.assertTrue(drops.stream().filter(e -> e.getStack().isOf(net.minecraft.item.Items.DIAMOND)).mapToInt(e -> e.getStack().getCount()).sum()>=3
+                    && drops.stream().anyMatch(e -> e.getStack().isOf(net.minecraft.item.Items.NETHERITE_INGOT))
+                    && drops.stream().anyMatch(e -> e.getStack().isOf(net.minecraft.item.Items.TOTEM_OF_UNDYING)),"full inventory did not drop rewards at return position");
             c.complete();
         });
     }

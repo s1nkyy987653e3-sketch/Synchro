@@ -56,6 +56,7 @@ public final class DungeonService {
         private ChunkPos sourceTicket;
         private Vec3d oldDummyPosition;
         public int checkpoint;
+        public net.synchro.mod.boss.BossEncounter boss;
         Run(DungeonGenerator.Structure structure, ServerPlayerEntity initiator, SessionManager.Session session, LivingEntity partner) {
             this.structure=structure; this.initiator=initiator; this.session=session; this.originalPartner=partner;
         }
@@ -223,9 +224,10 @@ public final class DungeonService {
     public static void recover(Run run) {
         CarryService.releaseSession(run.session);
         var s=run.structure;
-        double x=run.checkpoint==0?2.5:run.checkpoint==1?16.5:38.5;
-        teleport(run.session.first(),s.point(x,1,run.checkpoint==1?2.5:4.5));
-        teleport(run.session.second(),s.point(x,1,run.checkpoint==1?8.5:6.5));
+        double x=run.checkpoint==0?2.5:run.checkpoint==1?16.5:run.checkpoint==2?38.5:47.5;
+        teleport(run.session.first(),s.point(x,1,run.checkpoint==1?2.5:run.checkpoint==3?5.5:4.5));
+        teleport(run.session.second(),s.point(x,1,run.checkpoint==1?8.5:run.checkpoint==3?11.5:6.5));
+        if (run.checkpoint==3 && run.boss!=null) run.boss.reset();
         if (run.checkpoint==0) s.resetLever();
         if (run.checkpoint==1) s.resetPlate();
     }
@@ -265,7 +267,15 @@ public final class DungeonService {
             if (run.checkpoint==0 && lever.isOf(Blocks.LEVER) && lever.get(LeverBlock.POWERED) && s.openFirstDoor()) {
                 run.checkpoint=1; run.session.first().sendMessage(Text.literal("Чекпоинт 1 активирован."),true);
             }
-            if (run.checkpoint>=2) s.openArenaDoor();
+            if (run.checkpoint==2) {
+                s.openArenaDoor();
+                if (insideArena(first,s) && insideArena(second,s) && s.closeArenaDoor()) {
+                    run.boss=net.synchro.mod.boss.BossEncounter.start(run);
+                    if (run.boss==null) s.openArenaDoor();
+                    else { run.checkpoint=3; run.session.first().sendMessage(Text.literal("Чекпоинт 3: Двуликий!"),true); }
+                }
+            }
+            if (run.boss!=null) run.boss.tick();
             var plate=s.world.getBlockState(s.plate());
             // Require a participant physically on the plate; remote magnet activation cannot skip the puzzle.
             if (run.checkpoint==1 && plate.isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE)
@@ -277,12 +287,28 @@ public final class DungeonService {
             }
         }
     }
+    private static boolean insideArena(LivingEntity entity,DungeonGenerator.Structure s) {
+        var box=entity.getBoundingBox();
+        return box.minX>s.origin.getX()+43 && box.maxX<s.origin.getX()+59
+                && box.minZ>s.origin.getZ()+1 && box.maxZ<s.origin.getZ()+16
+                && box.minY>=s.origin.getY()+.8 && box.maxY<s.origin.getY()+11;
+    }
+    public static boolean hitBoss(net.synchro.mod.entity.TwoFacedBossEntity boss, net.minecraft.entity.Entity attacker) {
+        var fight=net.synchro.mod.boss.BossEncounter.forBoss(boss);
+        return fight!=null && fight.strike(attacker);
+    }
+    public static void finish(Run run) { if (run.boss!=null && run.boss.won()) leave(run,true); }
+    public static void abortEncounter(Run run) {
+        run.initiator.sendMessage(Text.literal("Бой прерван: босс недоступен. Участники возвращены."),false);
+        leave(run);
+    }
     public static void leave(ServerPlayerEntity player) {
         Run run=find(player);
         if (run==null) throw new IllegalStateException("Нет активного испытания.");
         leave(run);
     }
-    private static void leave(Run run) {
+    private static void leave(Run run) { leave(run,false); }
+    private static void leave(Run run, boolean reward) {
         if (run.pendingDummy) {
             SessionManager.Session original=run.session;
             abortStart(run);
@@ -291,6 +317,7 @@ public final class DungeonService {
             return;
         }
         RUNS.remove(run.session.first().getUuid()); RUNS.remove(run.session.second().getUuid());
+        if (run.boss!=null) run.boss.close();
         CarryService.releaseSession(run.session);
         for (LivingEntity e : new LivingEntity[]{run.session.first(),run.session.second()}) {
             if (e instanceof ServerPlayerEntity p && p.isAlive() && !p.isRemoved()) {
@@ -301,6 +328,11 @@ public final class DungeonService {
                     p.setVelocity(Vec3d.ZERO); p.fallDistance=0;
                     p.networkHandler.sendPacket(new EntityVelocityUpdateS2CPacket(p));
                     for (String tag : new ArrayList<>(p.getCommandTags())) if (tag.startsWith(TAG)) p.removeCommandTag(tag);
+                    if (reward) {
+                        p.getInventory().offerOrDrop(new ItemStack(net.minecraft.item.Items.DIAMOND,3));
+                        p.getInventory().offerOrDrop(new ItemStack(net.minecraft.item.Items.NETHERITE_INGOT));
+                        p.getInventory().offerOrDrop(new ItemStack(net.minecraft.item.Items.TOTEM_OF_UNDYING));
+                    }
                 }
             }
         }

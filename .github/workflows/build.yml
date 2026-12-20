@@ -47,7 +47,7 @@ jobs:
           import xml.etree.ElementTree as ET
           root = ET.parse('build/gametest-results.xml').getroot()
           cases = root.findall('.//testcase')
-          if len(cases) < 33 or any(case.find('failure') is not None or case.find('error') is not None for case in cases):
+          if len(cases) < 35 or any(case.find('failure') is not None or case.find('error') is not None for case in cases):
               raise SystemExit('GameTests did not all pass')
           print(f'{len(cases)} GameTests passed')
           PYTEST
@@ -108,7 +108,7 @@ jobs:
       - name: Verify release jar
         run: |
           set -eu
-          jarfile=build/libs/synchro-0.6.2-dev.jar
+          jarfile=build/libs/synchro-0.7.0-dev.jar
           test -f "$jarfile"
           jar tf "$jarfile" | grep -Fx 'fabric.mod.json'
           jar tf "$jarfile" | grep -Fx 'synchro.mixins.json'
@@ -121,10 +121,12 @@ jobs:
           jar tf "$jarfile" | grep -Fx 'assets/synchro/textures/item/energy_grapple.png'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/SynchroMod.class'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/entity/SynchroDummyEntity.class'
+          jar tf "$jarfile" | grep -Fx 'net/synchro/mod/entity/TwoFacedBossEntity.class'
+          jar tf "$jarfile" | grep -Fx 'net/synchro/mod/boss/BossEncounter.class'
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
         with:
           name: synchro-fabric-1.21.1
-          path: build/libs/synchro-0.6.2-dev.jar
+          path: build/libs/synchro-0.7.0-dev.jar
           if-no-files-found: error
           retention-days: 30

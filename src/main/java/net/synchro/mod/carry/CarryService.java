@@ -80,6 +80,7 @@ public final class CarryService {
         LivingEntity passenger = carry.passenger();
         end(carry, release);
         passenger.setVelocity(look.multiply(1.25).add(0, 0.35, 0));
+        net.synchro.mod.boss.BossEncounter.thrown(carrier,passenger);
         passenger.velocityModified = true;
         // The tracker sends an absolute position with its relative-movement baseline reset.
         ThrowTracking.request(passenger);

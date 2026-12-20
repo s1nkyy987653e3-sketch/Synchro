@@ -68,6 +68,7 @@ public final class MagnetService {
 
     public static void pullTick(ServerPlayerEntity player) {
         if (!player.isAlive() || player.isSpectator() || player.hasVehicle()) { release(player); return; }
+        if (net.synchro.mod.boss.BossEncounter.pull(player)) { release(player); return; }
         LivingEntity target = partner(player);
         if (target == null || !target.isAlive() || target.isRemoved() || target.getWorld() != player.getWorld()
                 || target.hasVehicle() || target.hasPassengers()) { release(player); return; }
