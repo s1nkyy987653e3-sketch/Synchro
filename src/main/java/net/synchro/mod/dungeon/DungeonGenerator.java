@@ -84,6 +84,16 @@ public final class DungeonGenerator {
             for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) removeOwned(pos(42,y,z));
             return true;
         }
+        /** Atomically closes an open entrance, never replacing blocks or enclosing entities. */
+        public boolean closeArenaDoor() {
+            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) {
+                BlockPos p=pos(42,y,z);
+                if (!world.getBlockState(p).isAir() || placed.containsKey(p)
+                        || !world.getOtherEntities(null,new Box(p).contract(1.0e-7)).isEmpty()) return false;
+            }
+            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) place(42,y,z,Blocks.IRON_BARS.getDefaultState());
+            return true;
+        }
         public void resetLever() {
             BlockPos p=lever(); BlockState state=world.getBlockState(p);
             if (state.isOf(Blocks.LEVER) && state.get(net.minecraft.block.LeverBlock.POWERED))

@@ -98,6 +98,31 @@ public final class DungeonGameTests implements FabricGameTest {
         w.setBlockState(changed,Blocks.AIR.getDefaultState());
         c.complete();
     }
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 160, batchId = "arena_gate")
+    public void arenaGateDoesNotEncloseEntitiesOrOverwriteBlocks(TestContext c) {
+        var world=c.getWorld();
+        var origin=c.getAbsolutePos(new BlockPos(5,30,7));
+        var structure=DungeonGenerator.generate(world,origin);
+        c.assertTrue(structure.openArenaDoor(),"could not open entrance");
+        var player=c.createMockCreativeServerPlayerInWorld();
+        player.teleport(world,origin.getX()+42.5,origin.getY()+1,origin.getZ()+5.5,0,0);
+        c.assertTrue(!structure.closeArenaDoor(),"gate closed on a player");
+        c.assertTrue(world.getBlockState(structure.pos(42,1,5)).isAir(),"gate partially closed around player");
+        player.teleport(world,origin.getX()+45.5,origin.getY()+1,origin.getZ()+8.5,0,0);
+        var changed=structure.pos(42,2,5);
+        world.setBlockState(changed,Blocks.DIAMOND_BLOCK.getDefaultState());
+        c.assertTrue(!structure.closeArenaDoor(),"gate overwrote a player block");
+        c.assertTrue(world.getBlockState(structure.pos(42,1,5)).isAir(),"obstructed gate partly closed");
+        world.setBlockState(changed,Blocks.AIR.getDefaultState());
+        c.assertTrue(structure.closeArenaDoor(),"clear gate did not close");
+        for (int y=1;y<=3;y++) for (int z=4;z<=6;z++)
+            c.assertTrue(world.getBlockState(structure.pos(42,y,z)).isOf(Blocks.IRON_BARS),"gate missing bars");
+        c.assertTrue(structure.openArenaDoor(),"bars did not reopen");
+        player.teleport(world,origin.getX()-3,origin.getY()+1,origin.getZ()-3,0,0);
+        structure.cleanup();
+        c.assertTrue(world.getBlockState(structure.pos(42,1,5)).isAir(),"cleanup left arena gate");
+        c.complete();
+    }
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 300)
     public void checkpointRecoveryAndLeave(TestContext c) {
         ServerPlayerEntity player=c.createMockCreativeServerPlayerInWorld();
