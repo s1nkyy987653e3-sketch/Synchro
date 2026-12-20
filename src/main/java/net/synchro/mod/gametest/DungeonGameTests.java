@@ -777,7 +777,7 @@ public final class DungeonGameTests implements FabricGameTest {
         net.synchro.mod.entity.DummyService.create(player);
         var session=SessionManager.find(player.getUuid()); var original=session.second();
         var source=player.getCommandSource().withLevel(2).withSilent(); var commands=player.getServer().getCommandManager();
-        commands.executeWithPrefix(source,"synchro dungeon warp boss");
+        commands.executeWithPrefix(source,"synchro dungeon warp 1");
         var run=DungeonService.find(player);
         commands.executeWithPrefix(source,"synchro dungeon warp 2");
         c.assertTrue(run!=null && DungeonService.find(player)==run && SessionManager.find(player.getUuid())==session,"pending request replaced original link or run");
@@ -813,6 +813,44 @@ public final class DungeonGameTests implements FabricGameTest {
             DungeonService.leave(a);
             c.assertTrue(a.getPos().squaredDistanceTo(beforeA)<.001 && b.getPos().squaredDistanceTo(beforeB)<.001,"player return points not preserved");
             c.complete();
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 340, batchId = "warp_failure_retry_two")
+    public void failedWarpOneThenRoomTwo(TestContext c) { failedWarpRetry(c,1); }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 340, batchId = "warp_failure_retry_boss")
+    public void failedWarpOneThenBoss(TestContext c) { failedWarpRetry(c,3); }
+
+    private void failedWarpRetry(TestContext c,int target) {
+        var player=c.createMockCreativeServerPlayerInWorld();
+        var pos=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
+        var original=player.getPos(); var world=player.getServerWorld();
+        var commands=player.getServer().getCommandManager(); var source=player.getCommandSource().withLevel(2).withSilent();
+        commands.executeWithPrefix(source,"synchro dungeon warp 1");
+        var failed=DungeonService.find(player);
+        c.assertTrue(failed!=null && player.getPos().equals(original),"player moved before room ready");
+        // Force a deterministic preparation failure, without introducing a production test hook.
+        var obstruction=failed.structure.pos(2,1,6);
+        world.setBlockState(obstruction,Blocks.DIAMOND_BLOCK.getDefaultState());
+        c.runAtTick(140, () -> {
+            c.assertTrue(DungeonService.find(player)==null && SessionManager.find(player.getUuid())==null
+                    && player.getServerWorld()==world && player.getPos().squaredDistanceTo(original)<.001,
+                    "failed start leaked a run, link, or teleport");
+            world.setBlockState(obstruction,Blocks.AIR.getDefaultState());
+            commands.executeWithPrefix(source,target==1?"synchro dungeon warp 2":"synchro dungeon warp boss");
+            var retry=DungeonService.find(player);
+            c.assertTrue(retry!=null && retry!=failed && player.getPos().squaredDistanceTo(original)<.001,"retry did not start safely");
+            c.runAtTick(290, () -> {
+                var dummy=retry.session==null?null:retry.session.second(); var s=retry.structure;
+                double x=target==1?16.5:46.5;
+                c.assertTrue(DungeonService.find(player)==retry && retry.checkpoint==target && (retry.boss!=null)==(target==3)
+                        && dummy!=null && dummy.getWorld()==world && player.getServerWorld()==world
+                        && player.getX()==s.origin.getX()+x && dummy.getX()==player.getX(),"retry did not reach selected room together");
+                DungeonService.leave(player);
+                c.complete();
+            });
         });
     }
 
