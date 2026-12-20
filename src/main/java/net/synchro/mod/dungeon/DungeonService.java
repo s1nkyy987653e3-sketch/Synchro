@@ -88,6 +88,7 @@ public final class DungeonService {
             RUNS.put(player.getUuid(),run);
             if (other!=null) RUNS.put(other.getUuid(),run);
             teleport(player,structure.point(2.5,1,4.5));
+            world.getChunkManager().updatePosition(player);
             if (other instanceof ServerPlayerEntity second) {
                 teleport(second,structure.point(2.5,1,6.5));
                 giveItems(run,second);
@@ -129,6 +130,8 @@ public final class DungeonService {
                     throw new IllegalStateException("Мир отклонил перенос манекена.");
                 existing.setVelocity(Vec3d.ZERO); existing.velocityModified=true; existing.fallDistance=0;
                 ThrowTracking.request(existing);
+                // Refresh watcher membership after a long same-world jump, not just coordinates.
+                world.getChunkManager().updatePosition(player);
                 dummy=existing;
             } else {
                 dummy=DummyService.createAt(player,dest);

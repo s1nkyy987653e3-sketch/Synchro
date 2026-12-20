@@ -171,12 +171,14 @@ public final class DungeonGameTests implements FabricGameTest {
         DungeonService.start(player);
         var run=DungeonService.find(player);
         c.assertTrue(run!=null,"start did not create run");
-        c.runAtTick(50, () -> {
+        int[] ageAtThirty={-1};
+        c.runAtTick(30, () -> ageAtThirty[0]=dummy.age);
+        c.runAtTick(60, () -> {
             c.assertTrue(run.session==oldSession && SessionManager.find(player.getUuid())==oldSession,"transfer lost original session");
             c.assertTrue(run.structure.world.getEntity(id)==dummy && dummy.isAlive() && !dummy.isRemoved(),"original dummy missing from server entity manager");
             c.assertTrue(dummy.getPos().squaredDistanceTo(run.structure.point(2.5,1,6.5))<2,"dummy not at dungeon start: "+dummy.getPos());
             c.assertTrue(net.fabricmc.fabric.api.networking.v1.PlayerLookup.tracking(dummy).contains(player),"carrier does not track transferred dummy");
-            c.assertTrue(dummy.age>0,"transferred dummy is not ticking");
+            c.assertTrue(ageAtThirty[0]>=0 && dummy.age>ageAtThirty[0],"transferred dummy is not ticking after transfer");
             player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
             c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"transferred dummy cannot be picked up");
             DungeonService.leave(player);
