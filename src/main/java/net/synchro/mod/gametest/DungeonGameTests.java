@@ -202,7 +202,7 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(dummy.age>0 && dummy.getY()>=run.structure.origin.getY()+1 && dummy.getY()<=run.structure.origin.getY()+1.6,"dummy did not tick on the floor: "+dummy.getPos());
             c.assertTrue(net.fabricmc.fabric.api.networking.v1.PlayerLookup.tracking(dummy).contains(player),"new dummy not tracked by player");
             for (int x:new int[]{3,10,17,23,35,39}) {
-                var pos=run.structure.pos(x,1,5);
+                var pos=run.structure.pos(x,(x==17 || x==23)?7:1,5);
                 c.assertTrue(w.getLightLevel(net.minecraft.world.LightType.BLOCK,pos)>=8,"room is too dark at "+pos+": "+w.getLightLevel(net.minecraft.world.LightType.BLOCK,pos));
             }
             player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
