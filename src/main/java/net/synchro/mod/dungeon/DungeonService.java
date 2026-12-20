@@ -40,6 +40,7 @@ import net.synchro.mod.session.SessionManager;
 
 /** Temporary, server-thread-confined runs. World edits never replace pre-existing blocks. */
 public final class DungeonService {
+    private static final org.slf4j.Logger LOGGER=org.slf4j.LoggerFactory.getLogger("synchro.dungeon");
     private static final Map<UUID, Run> RUNS = new HashMap<>();
     private static final ChunkTicketType<Long> SOURCE_TICKET = ChunkTicketType.create("synchro_dummy_transfer", Comparator.<Long>naturalOrder());
     private static final String TAG = "synchro_return|";
@@ -83,7 +84,15 @@ public final class DungeonService {
             int y=Math.min(120,world.getTopY()-DungeonGenerator.HEIGHT-4);
             for (int n=0;n<8 && structure==null;n++) {
                 BlockPos origin=new BlockPos(spawn.getX()+2048+n*128,y,spawn.getZ()+2048);
-                try { structure=DungeonGenerator.generate(world,origin); } catch (IllegalStateException blocked) { /* try another untouched volume */ }
+                try {
+                    structure=DungeonGenerator.generate(world,origin);
+                    LOGGER.info("Dungeon candidate {} dimension {} reserved and built",origin,world.getRegistryKey().getValue());
+                } catch (DungeonGenerator.CandidateRejected rejected) {
+                    LOGGER.warn("Dungeon candidate {} dimension {} rejected: {}",origin,world.getRegistryKey().getValue(),rejected.getMessage());
+                } catch (RuntimeException failure) {
+                    LOGGER.error("Dungeon candidate {} dimension {} failed during loading or construction",origin,world.getRegistryKey().getValue(),failure);
+                    throw new IllegalStateException("Ошибка подготовки храма у "+origin+": "+failure.getMessage()+". Подробности в журнале сервера.",failure);
+                }
             }
             if (structure==null) throw new IllegalStateException("Не найдено свободное место для храма; мир не изменён.");
             run=new Run(structure,player,session,other);
@@ -188,6 +197,7 @@ public final class DungeonService {
             abortStart(run); return;
         }
         if (++run.pendingTicks>400) {
+            LOGGER.error("Deferred warp target {} at {} timed out after {} ticks; first unready chunk {}",target,run.structure.origin,run.pendingTicks,firstUnreadyChunk(run.structure,target));
             player.sendMessage(Text.literal("Не удалось подготовить выбранную комнату за 20 секунд; переход отменён, участники остались на месте."),false);
             abortStart(run); return;
         }
@@ -230,20 +240,24 @@ public final class DungeonService {
             giveItems(run,partner);
             player.sendMessage(Text.literal("Участники перемещены к испытанию."),false);
         } catch (RuntimeException failure) {
+            LOGGER.error("Deferred warp target {} at {} failed; rolling back run",target,run.structure.origin,failure);
             player.sendMessage(Text.literal("Переход отменён: "+failure.getMessage()),false);
             abortStart(run);
         }
     }
-    private static boolean roomReady(DungeonGenerator.Structure s,int target) {
+    private static boolean roomReady(DungeonGenerator.Structure s,int target) { return firstUnreadyChunk(s,target)==null; }
+    private static ChunkPos firstUnreadyChunk(DungeonGenerator.Structure s,int target) {
         int minX=target==0?0:target==1?15:43, maxX=target==0?14:target==1?42:59;
         int maxZ=target==3?16:10;
         for (int x=(s.origin.getX()+minX)>>4; x<=(s.origin.getX()+maxX)>>4; x++)
             for (int z=s.origin.getZ()>>4; z<=(s.origin.getZ()+maxZ)>>4; z++) {
                 ChunkPos chunk=new ChunkPos(x,z);
                 if (!s.world.getChunkManager().isTickingFutureReady(chunk.toLong())
-                        || !s.world.shouldTickEntity(new BlockPos(chunk.getStartX(),s.origin.getY(),chunk.getStartZ()))) return false;
+                        || !s.world.shouldTickEntity(new BlockPos(chunk.getStartX(),s.origin.getY(),chunk.getStartZ()))) {
+                    return chunk;
+                }
             }
-        return true;
+        return null;
     }
     private static void abortStart(Run run) {
         RUNS.values().removeIf(value -> value==run);

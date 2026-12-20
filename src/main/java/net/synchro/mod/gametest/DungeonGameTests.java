@@ -816,6 +816,26 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 100, batchId = "candidate_diagnostics")
+    public void occupiedCandidateReportsExactReasonWithoutEdits(TestContext c) {
+        var world=c.getWorld(); var origin=c.getAbsolutePos(new BlockPos(0,30,25));
+        var occupied=origin.add(5,3,5);
+        world.setBlockState(occupied,Blocks.DIAMOND_BLOCK.getDefaultState());
+        try {
+            DungeonGenerator.generate(world,origin);
+            throw new AssertionError("occupied candidate accepted");
+        } catch (DungeonGenerator.CandidateRejected expected) {
+            c.assertTrue(expected.getMessage().contains(occupied.toString()),"rejection omitted occupied position");
+        }
+        c.assertTrue(world.getBlockState(occupied).isOf(Blocks.DIAMOND_BLOCK)
+                && world.getBlockState(origin).isAir(),"candidate rejection altered world");
+        world.setBlockState(occupied,Blocks.AIR.getDefaultState());
+        var generated=DungeonGenerator.generate(world,origin);
+        generated.cleanup();
+        c.assertTrue(world.getBlockState(origin).isAir(),"subsequent attempt leaked blocks");
+        c.complete();
+    }
+
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 260, batchId = "warp_fresh_one")
     public void freshWarpOneFromOverworld(TestContext c) { freshWarp(c,0); }
 

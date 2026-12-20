@@ -22,6 +22,15 @@ public final class DungeonGenerator {
     private static final ChunkTicketType<Long> TICKET = ChunkTicketType.create("synchro_dungeon", Comparator.<Long>naturalOrder());
     private static final BlockState FLOOR = Blocks.STONE_BRICKS.getDefaultState();
     private DungeonGenerator() {}
+    /** A safe candidate rejection, not a chunk-loading or construction failure. */
+    public static final class CandidateRejected extends IllegalStateException {
+        public CandidateRejected(String reason) { super(reason); }
+    }
+    public static final class ChunkLoadFailed extends IllegalStateException {
+        public ChunkLoadFailed(ChunkPos chunk, RuntimeException cause) {
+            super("Не удалось загрузить чанк "+chunk+": "+cause.getMessage(),cause);
+        }
+    }
     public static boolean isDungeonTicket(net.minecraft.server.world.ChunkTicket<?> ticket) {
         return ticket.getType()==TICKET;
     }
@@ -181,18 +190,24 @@ public final class DungeonGenerator {
 
     public static Structure generate(ServerWorld world, BlockPos origin) {
         if (origin.getY() - 5 < world.getBottomY() || origin.getY() + HEIGHT + 1 >= world.getTopY())
-            throw new IllegalStateException("Недостаточно высоты для храма.");
+            throw new CandidateRejected("Недопустимая высота храма: "+origin);
         if (!world.getWorldBorder().contains(origin.add(-2,0,-2)) || !world.getWorldBorder().contains(origin.add(LENGTH+2,0,WIDTH+2)))
-            throw new IllegalStateException("Храм выходит за границу мира.");
+            throw new CandidateRejected("Храм выходит за границу мира: "+origin);
+        // Load every preflight chunk explicitly, so a loading failure is not misreported as occupied space.
+        for (int x=(origin.getX()-2)>>4;x<=(origin.getX()+LENGTH+2)>>4;x++)
+            for (int z=(origin.getZ()-2)>>4;z<=(origin.getZ()+WIDTH+2)>>4;z++) {
+                try { world.getChunk(x,z); }
+                catch (RuntimeException failure) { throw new ChunkLoadFailed(new ChunkPos(x,z),failure); }
+            }
         Box box = new Box(Vec3d.of(origin.add(-2,-5,-2)), Vec3d.of(origin.add(LENGTH+3,HEIGHT+2,WIDTH+3)));
-        if (!world.getOtherEntities(null, box).isEmpty()) throw new IllegalStateException("Место занято существами.");
+        if (!world.getOtherEntities(null, box).isEmpty()) throw new CandidateRejected("Область занята сущностями, начало "+origin);
         for (int x=-2;x<=LENGTH+2;x++) for (int z=-2;z<=WIDTH+2;z++) for (int y=-5;y<=HEIGHT+1;y++) {
             BlockPos p=origin.add(x,y,z);
             if (!world.getBlockState(p).isAir() || !world.getFluidState(p).isEmpty() || world.getBlockEntity(p)!=null)
-                throw new IllegalStateException("Место для храма занято; существующие блоки не изменены.");
+                throw new CandidateRejected("Область занята блоком или жидкостью: "+p+", "+world.getBlockState(p));
         }
         // Chunk loading during preflight may have loaded entities; check again before any writes.
-        if (!world.getOtherEntities(null, box).isEmpty()) throw new IllegalStateException("Место занято существами.");
+        if (!world.getOtherEntities(null, box).isEmpty()) throw new CandidateRejected("Область занята сущностями, начало "+origin);
         Structure s=new Structure(world,origin);
         try {
             for (int x=0;x<43;x++) for (int z=0;z<11;z++) {
@@ -271,6 +286,9 @@ public final class DungeonGenerator {
             }
             s.loadChunks();
             return s;
-        } catch (RuntimeException e) { s.cleanup(); throw e; }
+        } catch (RuntimeException e) {
+            try { s.cleanup(); } catch (RuntimeException cleanup) { e.addSuppressed(cleanup); }
+            throw e;
+        }
     }
 }
