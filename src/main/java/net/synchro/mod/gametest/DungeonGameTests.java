@@ -57,6 +57,7 @@ public final class DungeonGameTests implements FabricGameTest {
         DungeonService.tick(player.getServer());
         c.assertTrue(dummy.getY()==s.origin.getY()+1 && dummy.fallDistance==0,"failed checkpoint zero recovery");
         c.assertTrue(run.session.health().current()==health,"recovery changed health");
+        c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost during first recovery");
         var state=s.world.getBlockState(s.lever());
         s.world.setBlockState(s.lever(),state.with(LeverBlock.POWERED,true));
         DungeonService.tick(player.getServer());
@@ -64,7 +65,9 @@ public final class DungeonGameTests implements FabricGameTest {
         player.setPosition(s.point(30,-4,5));
         DungeonService.tick(player.getServer());
         c.assertTrue(player.getX()==s.origin.getX()+16.5 && run.checkpoint==1,"checkpoint one recovery failed");
+        c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost during checkpoint one recovery");
         dummy.setPosition(Vec3d.ofBottomCenter(s.plate()));
+        c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost moving dummy to plate");
         var plate=s.world.getBlockState(s.plate());
         s.world.setBlockState(s.plate(),plate.with(WeightedPressurePlateBlock.POWER,1));
         c.assertTrue(DungeonService.find(player)==run && SessionManager.find(player.getUuid())==run.session && dummy.isAlive() && !dummy.isRemoved() && player.isAlive(), "invalid before bridge: run="+(DungeonService.find(player)==run)+" link="+(SessionManager.find(player.getUuid())==run.session)+" dummyAlive="+dummy.isAlive()+" dummyRemoved="+dummy.isRemoved()+" playerAlive="+player.isAlive()+" plate="+s.world.getBlockState(s.plate()));
