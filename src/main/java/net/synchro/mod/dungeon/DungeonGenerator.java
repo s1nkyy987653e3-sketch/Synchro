@@ -126,6 +126,9 @@ public final class DungeonGenerator {
                 if (!(z>=4 && z<=5 && y>=8 && y<=9)) s.place(25,y,z,Blocks.GLASS.getDefaultState());
             // Launch podium and its stairs.
             for (int x=15;x<=21;x++) for (int z=4;z<=6;z++) for (int y=1;y<=Math.min(4,x-14);y++) s.place(x,y,z,FLOOR);
+            // Marked launch lip: carpet gives the two-block aperture a viable ballistic alignment.
+            for (int x=22;x<=23;x++) for (int z=4;z<=6;z++) for (int y=1;y<=5;y++) s.place(x,y,z,FLOOR);
+            for (int z=4;z<=5;z++) s.place(23,6,z,Blocks.RED_CARPET.getDefaultState());
             // A rescue shelf just beyond the glass is within magnet reach, with the deeper void beyond it.
             for (int x=26;x<=28;x++) for (int z=4;z<=6;z++) s.place(x,-2,z,FLOOR);
             s.place(27,-1,5,Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE.getDefaultState());
