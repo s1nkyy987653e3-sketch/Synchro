@@ -66,7 +66,9 @@ public final class CarryService {
         Vec3d horizontal = new Vec3d(look.x, 0, look.z).normalize();
         if (horizontal.lengthSquared() < 1.0e-6) horizontal = new Vec3d(0, 0, 1);
         Vec3d release = carrier.getPos().add(horizontal.multiply(1.0)).add(0, carrier.getHeight() + 0.1, 0);
-        if (!spaceFor(carry.passenger(), release)) return false;
+        Vec3d shoulder = carrier.getPos().add(0, carrier.getHeight() + 0.05, 0);
+        if (!carrier.getServerWorld().isChunkLoaded(BlockPos.ofFloored(release))
+                || !spaceAlong(carry.passenger(), shoulder, release)) return false;
         LivingEntity passenger = carry.passenger();
         end(carry, release);
         passenger.setVelocity(look.multiply(1.25).add(0, 0.35, 0));
@@ -137,6 +139,11 @@ public final class CarryService {
     private static boolean spaceFor(LivingEntity passenger, Vec3d pos) {
         Box box = passenger.getBoundingBox().offset(pos.subtract(passenger.getPos()));
         return passenger.getWorld().isSpaceEmpty(passenger, box);
+    }
+
+    private static boolean spaceAlong(LivingEntity passenger, Vec3d start, Vec3d end) {
+        Box startBox = passenger.getBoundingBox().offset(start.subtract(passenger.getPos()));
+        return passenger.getWorld().isSpaceEmpty(passenger, startBox.stretch(end.subtract(start)));
     }
 
     private static CarryStatePayload state(Carry c, boolean active) {

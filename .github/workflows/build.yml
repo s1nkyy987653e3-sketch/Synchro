@@ -31,7 +31,7 @@ jobs:
       - name: Inspect vanilla damage packet handling
         run: |
           python3 - <<'PYCODE'
-          import glob, subprocess, zipfile
+          import glob, subprocess, zipfile, re
           candidates = glob.glob('/home/runner/.gradle/caches/fabric-loom/**/*.jar', recursive=True)
           for jar in candidates:
               try:
@@ -42,8 +42,9 @@ jobs:
                       start = out.find(' '+name+'(')
                       if start >= 0:
                           start = out.rfind('\n', 0, start)
-                          end = out.find('\n  ',start + 4)
-                          text = out[start:end if end >= 0 else None]
+                          match = re.search(r'\n  (?:public|protected|private|static) ', out[start + 2:])
+                          end = start + 2 + match.start() if match else len(out)
+                          text = out[start:end]
                           print('::notice title=Vanilla bytecode::' + text.replace('%','%25').replace('\n','%0A'))
                   break
               except (OSError, zipfile.BadZipFile): pass

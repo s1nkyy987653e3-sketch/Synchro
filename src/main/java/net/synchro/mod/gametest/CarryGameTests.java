@@ -43,6 +43,11 @@ public final class CarryGameTests implements FabricGameTest {
         context.assertTrue(!CarryService.throwPassenger(player, new ThrowRequestPayload(dummy.getId(), token + 1)), "accepted stale token");
         context.assertTrue(dummy.getVehicle() == player, "invalid request dismounted dummy");
         Vec3d expected = player.getRotationVec(1).multiply(1.25).add(0, .35, 0);
+        BlockPos obstruction = BlockPos.ofFloored(player.getX(), player.getY() + player.getHeight() + 0.1, player.getZ() + 1.0);
+        context.getWorld().setBlockState(obstruction, Blocks.STONE.getDefaultState());
+        context.assertTrue(!CarryService.throwPassenger(player, new ThrowRequestPayload(dummy.getId(), token)), "throw passed through obstruction");
+        context.assertTrue(dummy.getVehicle() == player, "blocked throw dismounted passenger");
+        context.getWorld().setBlockState(obstruction, Blocks.AIR.getDefaultState());
         context.assertTrue(CarryService.throwPassenger(player, new ThrowRequestPayload(dummy.getId(), token)), "valid throw failed");
         context.assertTrue(dummy.getVehicle() == null, "dummy still riding after throw");
         context.assertTrue(dummy.getVelocity().squaredDistanceTo(expected) < 1e-8, "incorrect throw impulse: " + dummy.getVelocity());
