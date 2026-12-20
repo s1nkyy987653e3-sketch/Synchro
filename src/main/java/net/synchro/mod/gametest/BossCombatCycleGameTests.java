@@ -22,13 +22,21 @@ public final class BossCombatCycleGameTests implements FabricGameTest {
         c.assertTrue(!fight.strikeCore(magnet,19,false), "magnet holder struck as second participant");
         c.assertTrue(fight.strikeCore(partner,19,false), "partner could not strike exposed core");
         c.assertTrue(!fight.strikeCore(partner,19,false), "multiple hits in one cycle");
-        fight.holdShield(magnet,20); fight.tick(20);
-        for (int t=21;t<=30;t++) { fight.holdShield(magnet,t); fight.tick(t); }
-        c.assertTrue(fight.strikeCore(magnet,30,true), "validated solo tool could not strike");
-        fight.tick(31);
-        for (int t=32;t<=41;t++) { fight.holdShield(magnet,t); fight.tick(t); }
-        c.assertTrue(fight.strikeCore(partner,41,false) && fight.defeated() && fight.hits()==3, "third cycle did not defeat boss");
-        c.assertTrue(!fight.strikeCore(partner,41,false), "defeated boss accepted another hit");
+        for (int t=20;t<=32;t++) { fight.holdShield(magnet,t); fight.tick(t); }
+        c.assertTrue(!fight.coreExposed(32), "continuous hold restarted a cycle without release");
+        fight.tick(33);
+        for (int t=34;t<=43;t++) { fight.holdShield(magnet,t); fight.tick(t); }
+        fight.tick(44);
+        c.assertTrue(fight.coreExposed(143), "core closed before five-second grace expired");
+        c.assertTrue(fight.strikeCore(magnet,143,true), "validated solo tool could not strike in grace");
+        fight.tick(144);
+        for (int t=145;t<=154;t++) { fight.holdShield(magnet,t); fight.tick(t); }
+        c.assertTrue(fight.strikeCore(partner,154,false) && fight.defeated() && fight.hits()==3, "third cycle did not defeat boss");
+        c.assertTrue(!fight.strikeCore(partner,154,false), "defeated boss accepted another hit");
+        BossCombatCycle expiry = new BossCombatCycle();
+        for (int t=0;t<10;t++) { expiry.holdShield(magnet,t); expiry.tick(t); }
+        expiry.tick(10);
+        c.assertTrue(expiry.coreExposed(109) && !expiry.coreExposed(110), "core grace duration incorrect");
         c.complete();
     }
 

@@ -7,48 +7,60 @@ import net.minecraft.util.math.Vec3d;
 public final class BossCombatCycle {
     public static final int REQUIRED_HITS = 3;
     public static final int SHIELD_HOLD_TICKS = 10;
+    public static final int CORE_GRACE_TICKS = 100;
     public static final int TELEGRAPH_TICKS = 30;
     public static final int ATTACK_INTERVAL_TICKS = 80;
 
     private UUID holder;
     private long lastHoldTick = Long.MIN_VALUE;
     private int heldTicks;
+    private long lastBeamTick = Long.MIN_VALUE;
+    private long exposedUntil = Long.MIN_VALUE;
+    private UUID opener;
     private int hits;
     private boolean releaseRequired;
     private Vec3d attackTarget;
     private long attackTick;
     private long nextAttackTick;
 
-    /** Call at most once per server tick for a player whose validated beam hits the shield. */
+    /** Call once per tick for a player whose beam was validated by the server. */
     public void holdShield(UUID player, long now) {
-        if (player == null || defeated() || releaseRequired || now <= lastHoldTick) return;
+        if (player == null || defeated() || now <= lastBeamTick) return;
+        lastBeamTick = now;
+        // A completed cycle cannot be restarted by continuously holding the button.
+        if (releaseRequired) return;
         if (!player.equals(holder) || lastHoldTick != now - 1) {
             holder = player;
             heldTicks = 0;
         }
         lastHoldTick = now;
-        heldTicks++;
+        if (++heldTicks >= SHIELD_HOLD_TICKS) {
+            opener = player;
+            exposedUntil = now + CORE_GRACE_TICKS;
+        }
     }
 
     /** Run after beam processing, once each server tick. */
     public void tick(long now) {
-        if (lastHoldTick != now) {
+        if (lastBeamTick != now) {
             holder = null;
             heldTicks = 0;
             releaseRequired = false;
         }
+        if (now > exposedUntil) opener = null;
     }
 
     public boolean coreExposed(long now) {
-        return !defeated() && !releaseRequired && holder != null && lastHoldTick == now
-                && heldTicks >= SHIELD_HOLD_TICKS;
+        return !defeated() && !releaseRequired && opener != null && now <= exposedUntil;
     }
 
-    /** Solo tool attacks are permitted only when the caller has already validated solo mode and gadget hit. */
+    /** Solo attacks require a caller-validated solo session and actual weapon or gadget hit. */
     public boolean strikeCore(UUID attacker, long now, boolean validatedSoloTool) {
-        if (attacker == null || !coreExposed(now) || (!validatedSoloTool && attacker.equals(holder))) return false;
+        if (attacker == null || !coreExposed(now) || (!validatedSoloTool && attacker.equals(opener))) return false;
         hits++;
         releaseRequired = true;
+        opener = null;
+        exposedUntil = Long.MIN_VALUE;
         return true;
     }
 
