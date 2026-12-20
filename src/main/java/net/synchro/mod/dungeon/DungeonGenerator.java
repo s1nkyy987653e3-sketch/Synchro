@@ -32,7 +32,7 @@ public final class DungeonGenerator {
         public BlockPos pos(int x, int y, int z) { return origin.add(x, y, z); }
         public Vec3d point(double x, double y, double z) { return new Vec3d(origin.getX()+x, origin.getY()+y, origin.getZ()+z); }
         public BlockPos lever() { return pos(10, 5, 8); }
-        public BlockPos plate() { return pos(36, 1, 5); }
+        public BlockPos plate() { return pos(27, -1, 5); }
         private void place(int x, int y, int z, BlockState state) { put(pos(x,y,z), state); }
         private void put(BlockPos pos, BlockState state) {
             world.setBlockState(pos, state, Block.NOTIFY_ALL);
@@ -125,8 +125,10 @@ public final class DungeonGenerator {
             for (int z=1;z<10;z++) for (int y=1;y<=10;y++)
                 if (!(z>=4 && z<=5 && y>=8 && y<=9)) s.place(25,y,z,Blocks.GLASS.getDefaultState());
             // Launch podium and its stairs.
-            for (int x=17;x<=21;x++) for (int z=4;z<=6;z++) for (int y=1;y<=Math.min(4,x-16);y++) s.place(x,y,z,FLOOR);
-            s.place(36,1,5,Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE.getDefaultState());
+            for (int x=15;x<=21;x++) for (int z=4;z<=6;z++) for (int y=1;y<=Math.min(4,x-14);y++) s.place(x,y,z,FLOOR);
+            // A rescue shelf just beyond the glass is within magnet reach, with the deeper void beyond it.
+            for (int x=26;x<=28;x++) for (int z=4;z<=6;z++) s.place(x,-2,z,FLOOR);
+            s.place(27,-1,5,Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE.getDefaultState());
             s.loadChunks();
             return s;
         } catch (RuntimeException e) { s.cleanup(); throw e; }

@@ -58,8 +58,10 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(dummy.getY()==s.origin.getY()+1 && dummy.fallDistance==0,"failed checkpoint zero recovery");
         c.assertTrue(run.session.health().current()==health,"recovery changed health");
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost during first recovery");
-        var state=s.world.getBlockState(s.lever());
-        s.world.setBlockState(s.lever(),state.with(LeverBlock.POWERED,true));
+        player.setPosition(s.point(8.5,5,6.5));
+        player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES, Vec3d.ofCenter(s.lever()));
+        net.synchro.mod.gadget.MagnetService.onUse(player);
+        c.assertTrue(s.world.getBlockState(s.lever()).get(LeverBlock.POWERED), "magnet cannot activate generated caged lever");
         DungeonService.tick(player.getServer());
         c.assertTrue(run.checkpoint==1 && s.world.getBlockState(s.pos(14,1,5)).isAir(),"first checkpoint failed");
         player.setPosition(s.point(30,-4,5));
@@ -82,4 +84,28 @@ public final class DungeonGameTests implements FabricGameTest {
         c.complete();
         });
     }
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
+    public void throwDummyThroughUpperWindow(TestContext c) {
+        ServerPlayerEntity player=c.createMockCreativeServerPlayerInWorld();
+        BlockPos pos=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
+        DungeonService.start(player);
+        var run=DungeonService.find(player);
+        var s=run.structure;
+        var dummy=run.session.second();
+        c.runAtTick(30, () -> {
+            player.teleport(s.world,s.origin.getX()+18.5,s.origin.getY()+5,s.origin.getZ()+4.5,-90,-4);
+            player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
+            dummy.requestTeleport(s.origin.getX()+17.5,s.origin.getY()+5,s.origin.getZ()+4.5);
+            c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"could not pick up dummy on launch platform");
+            var carry=net.synchro.mod.carry.CarryService.find(player);
+            c.assertTrue(net.synchro.mod.carry.CarryService.throwPassenger(player,new net.synchro.mod.network.ThrowRequestPayload(dummy.getId(),carry.token())), "throw failed");
+        });
+        c.runAtTick(40, () -> {
+            c.assertTrue(dummy.getX()>s.origin.getX()+25.3,"thrown dummy did not cross window: " + dummy.getPos()+" velocity="+dummy.getVelocity());
+            DungeonService.leave(player);
+            c.complete();
+        });
+    }
+
 }

@@ -121,8 +121,8 @@ public final class DungeonService {
         CarryService.releaseSession(run.session);
         var s=run.structure;
         double x=run.checkpoint==0?2.5:run.checkpoint==1?16.5:38.5;
-        teleport(run.session.first(),s.point(x,1,4.5));
-        teleport(run.session.second(),s.point(x,1,6.5));
+        teleport(run.session.first(),s.point(x,1,run.checkpoint==1?2.5:4.5));
+        teleport(run.session.second(),s.point(x,1,run.checkpoint==1?8.5:6.5));
         if (run.checkpoint==0) s.resetLever();
     }
     public static boolean allowDamage(LivingEntity entity, DamageSource source, float amount) {
@@ -179,6 +179,10 @@ public final class DungeonService {
         }
         SessionManager.unlink(run.session.first().getUuid());
         run.structure.cleanup();
+    }
+    public static boolean isProtectedLever(ServerPlayerEntity player, BlockPos pos) {
+        Run run=find(player);
+        return run!=null && run.structure.world==player.getWorld() && run.structure.lever().equals(pos);
     }
     public static void onDisconnect(ServerPlayerEntity p) { Run run=find(p); if (run!=null) leave(run); }
     public static void shutdown(MinecraftServer server) { for (Run run:new java.util.HashSet<>(RUNS.values())) if (run.structure.world.getServer()==server) leave(run); }

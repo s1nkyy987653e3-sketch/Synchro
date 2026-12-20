@@ -69,7 +69,12 @@ public final class SynchroMod implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(DungeonService::tick);
         ServerTickEvents.END_SERVER_TICK.register(CarryService::tick);
         ServerTickEvents.END_SERVER_TICK.register(GrappleService::tick);
-        UseBlockCallback.EVENT.register((player, world, hand, hit) -> GadgetInteractions.use(player, world, hand));
+        UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
+            ActionResult result = GadgetInteractions.use(player, world, hand);
+            if (result != ActionResult.PASS) return result;
+            if (player instanceof ServerPlayerEntity serverPlayer && DungeonService.isProtectedLever(serverPlayer,hit.getBlockPos())) return ActionResult.FAIL;
+            return ActionResult.PASS;
+        });
         EntityTrackingEvents.START_TRACKING.register(CarryService::onTracking);
         UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
             ActionResult gadget = GadgetInteractions.use(player, world, hand);
