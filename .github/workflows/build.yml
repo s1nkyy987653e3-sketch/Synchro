@@ -47,7 +47,7 @@ jobs:
           import xml.etree.ElementTree as ET
           root = ET.parse('build/gametest-results.xml').getroot()
           cases = root.findall('.//testcase')
-          if len(cases) < 19 or any(case.find('failure') is not None or case.find('error') is not None for case in cases):
+          if len(cases) < 21 or any(case.find('failure') is not None or case.find('error') is not None for case in cases):
               raise SystemExit('GameTests did not all pass')
           print(f'{len(cases)} GameTests passed')
           PYTEST
@@ -108,13 +108,14 @@ jobs:
       - name: Verify release jar
         run: |
           set -eu
-          jarfile=build/libs/synchro-0.5.2-dev.jar
+          jarfile=build/libs/synchro-0.6.0-dev.jar
           test -f "$jarfile"
           jar tf "$jarfile" | grep -Fx 'fabric.mod.json'
           jar tf "$jarfile" | grep -Fx 'synchro.mixins.json'
           jar tf "$jarfile" | grep -Fx 'synchro.client.mixins.json'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/carry/CarryService.class'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/client/CarryInput.class'
+          jar tf "$jarfile" | grep -Fx 'net/synchro/mod/dungeon/DungeonGenerator.class'
           jar tf "$jarfile" | grep -Fx 'net/synchro/mod/gadget/GrappleService.class'
           jar tf "$jarfile" | grep -Fx 'assets/synchro/textures/item/kinetic_magnet.png'
           jar tf "$jarfile" | grep -Fx 'assets/synchro/textures/item/energy_grapple.png'
@@ -124,6 +125,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: synchro-fabric-1.21.1
-          path: build/libs/synchro-0.5.2-dev.jar
+          path: build/libs/synchro-0.6.0-dev.jar
           if-no-files-found: error
           retention-days: 30

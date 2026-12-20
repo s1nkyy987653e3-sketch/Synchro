@@ -1,0 +1,79 @@
+package net.synchro.mod.gametest;
+
+import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.LeverBlock;
+import net.minecraft.block.WeightedPressurePlateBlock;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.test.GameTest;
+import net.minecraft.test.TestContext;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
+import net.synchro.mod.dungeon.DungeonGenerator;
+import net.synchro.mod.dungeon.DungeonService;
+import net.synchro.mod.session.SessionManager;
+
+public final class DungeonGameTests implements FabricGameTest {
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
+    public void generatorChecksSpaceAndBuildsBothRooms(TestContext c) {
+        BlockPos origin=c.getAbsolutePos(new BlockPos(0,30,25));
+        var w=c.getWorld();
+        BlockPos occupied=origin.add(5,3,5);
+        w.setBlockState(occupied,Blocks.DIAMOND_BLOCK.getDefaultState());
+        boolean rejected=false;
+        try { DungeonGenerator.generate(w,origin); } catch (IllegalStateException expected) { rejected=true; }
+        c.assertTrue(rejected && w.getBlockState(occupied).isOf(Blocks.DIAMOND_BLOCK), "generation overwrote an occupied volume");
+        c.assertTrue(w.getBlockState(origin).isAir(), "failed preflight placed blocks");
+        w.setBlockState(occupied,Blocks.AIR.getDefaultState());
+        var s=DungeonGenerator.generate(w,origin);
+        c.assertTrue(w.getBlockState(s.pos(8,4,4)).isOf(Blocks.POLISHED_DEEPSLATE),"missing climbing wall");
+        c.assertTrue(w.getBlockState(s.lever()).isOf(Blocks.LEVER),"missing lever");
+        c.assertTrue(w.getBlockState(s.pos(25,8,4)).isAir() && w.getBlockState(s.pos(25,9,5)).isAir(),"window is blocked");
+        c.assertTrue(w.getBlockState(s.pos(25,7,4)).isOf(Blocks.GLASS),"missing glass divider");
+        c.assertTrue(w.getBlockState(s.pos(30,0,5)).isAir(),"pit was filled");
+        c.assertTrue(w.getBlockState(s.plate()).isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE),"plate missing");
+        BlockPos changed=s.pos(2,0,2);
+        w.setBlockState(changed,Blocks.DIAMOND_BLOCK.getDefaultState());
+        s.cleanup();
+        c.assertTrue(w.getBlockState(changed).isOf(Blocks.DIAMOND_BLOCK),"cleanup removed player modification");
+        c.assertTrue(w.getBlockState(s.pos(3,0,2)).isAir(),"cleanup left generated block");
+        w.setBlockState(changed,Blocks.AIR.getDefaultState());
+        c.complete();
+    }
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 300)
+    public void checkpointRecoveryAndLeave(TestContext c) {
+        ServerPlayerEntity player=c.createMockCreativeServerPlayerInWorld();
+        BlockPos pos=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
+        Vec3d start=player.getPos();
+        DungeonService.start(player);
+        var run=DungeonService.find(player);
+        c.assertTrue(run!=null && SessionManager.find(player.getUuid())!=null,"start did not create linked dummy");
+        var dummy=run.session.second();
+        var s=run.structure;
+        float health=run.session.health().current();
+        dummy.setPosition(s.point(30,-4,5));
+        dummy.setVelocity(0,-2,0); dummy.fallDistance=20;
+        DungeonService.tick(player.getServer());
+        c.assertTrue(dummy.getY()==s.origin.getY()+1 && dummy.fallDistance==0,"failed checkpoint zero recovery");
+        c.assertTrue(run.session.health().current()==health,"recovery changed health");
+        var state=s.world.getBlockState(s.lever());
+        s.world.setBlockState(s.lever(),state.with(LeverBlock.POWERED,true));
+        DungeonService.tick(player.getServer());
+        c.assertTrue(run.checkpoint==1 && s.world.getBlockState(s.pos(14,1,5)).isAir(),"first checkpoint failed");
+        player.setPosition(s.point(30,-4,5));
+        DungeonService.tick(player.getServer());
+        c.assertTrue(player.getX()==s.origin.getX()+16.5 && run.checkpoint==1,"checkpoint one recovery failed");
+        dummy.setPosition(Vec3d.ofBottomCenter(s.plate()));
+        var plate=s.world.getBlockState(s.plate());
+        s.world.setBlockState(s.plate(),plate.with(WeightedPressurePlateBlock.POWER,1));
+        DungeonService.tick(player.getServer());
+        c.assertTrue(run.checkpoint==2 && s.world.getBlockState(s.pos(30,0,5)).isOf(Blocks.STONE_BRICKS),"second checkpoint failed");
+        BlockPos generated=s.pos(3,0,3);
+        DungeonService.leave(player);
+        c.assertTrue(player.getPos().squaredDistanceTo(start)<0.001,"leave did not restore original position");
+        c.assertTrue(dummy.isRemoved() && DungeonService.find(player)==null,"leave leaked dummy or run");
+        c.assertTrue(s.world.getBlockState(generated).isAir(),"leave did not clean generated blocks");
+        c.complete();
+    }
+}

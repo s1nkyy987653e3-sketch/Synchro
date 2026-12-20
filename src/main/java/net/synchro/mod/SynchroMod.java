@@ -8,6 +8,8 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.item.ItemStack;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.synchro.mod.dungeon.DungeonService;
 import net.synchro.mod.item.SynchroItems;
 import net.synchro.mod.gadget.GadgetInteractions;
 import net.synchro.mod.gadget.GrappleService;
@@ -63,6 +65,8 @@ public final class SynchroMod implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(ThrowRequestPayload.ID, ThrowRequestPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(ThrowRequestPayload.ID,
                 (payload, context) -> CarryService.throwPassenger(context.player(), payload));
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register(DungeonService::allowDamage);
+        ServerTickEvents.END_SERVER_TICK.register(DungeonService::tick);
         ServerTickEvents.END_SERVER_TICK.register(CarryService::tick);
         ServerTickEvents.END_SERVER_TICK.register(GrappleService::tick);
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> GadgetInteractions.use(player, world, hand));
@@ -77,11 +81,14 @@ public final class SynchroMod implements ModInitializer {
             if (session == null || session.partner(serverPlayer.getUuid()) != target) return ActionResult.PASS;
             return CarryService.pickup(serverPlayer, target, hand) ? ActionResult.SUCCESS : ActionResult.FAIL;
         });
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> DungeonService.recoverAfterRestart(handler.player));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            DungeonService.onDisconnect(handler.player);
             GrappleService.clear(handler.player);
             MagnetService.clear(handler.player.getUuid());
             SoulLinkService.disconnect(handler.player, server);
         });
+        ServerLifecycleEvents.SERVER_STOPPING.register(DungeonService::shutdown);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             GrappleService.clearAll();
             MagnetService.clearAll();
@@ -89,6 +96,9 @@ public final class SynchroMod implements ModInitializer {
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(literal("synchro").requires(source -> source.hasPermissionLevel(2))
+                        .then(literal("dungeon")
+                                .then(literal("start").executes(ctx -> dungeonStart(ctx.getSource())))
+                                .then(literal("leave").executes(ctx -> dungeonLeave(ctx.getSource()))))
                         .then(literal("give_gadgets").executes(ctx -> giveGadgets(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("test_dummy").executes(ctx -> createDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("clear_dummy").executes(ctx -> clearDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
@@ -147,6 +157,25 @@ public final class SynchroMod implements ModInitializer {
         player.getInventory().offerOrDrop(new ItemStack(SynchroItems.GRAPPLE));
         source.sendFeedback(() -> Text.translatable("message.synchro.gadgets_given"), false);
         return Command.SINGLE_SUCCESS;
+    }
+
+    private static int dungeonStart(ServerCommandSource source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        try {
+            DungeonService.start(source.getPlayerOrThrow());
+            source.sendFeedback(() -> Text.literal("Храм создан."), false);
+            return Command.SINGLE_SUCCESS;
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            source.sendError(Text.literal(e.getMessage())); return 0;
+        }
+    }
+    private static int dungeonLeave(ServerCommandSource source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        try {
+            DungeonService.leave(source.getPlayerOrThrow());
+            source.sendFeedback(() -> Text.literal("Испытание завершено."), false);
+            return Command.SINGLE_SUCCESS;
+        } catch (IllegalStateException e) {
+            source.sendError(Text.literal(e.getMessage())); return 0;
+        }
     }
 
 }

@@ -1,0 +1,116 @@
+package net.synchro.mod.dungeon;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
+
+/** Builds only into a completely empty volume; never clears pre-existing blocks. */
+public final class DungeonGenerator {
+    public static final int LENGTH = 43, WIDTH = 11, HEIGHT = 12;
+    private static final BlockState WALL = Blocks.POLISHED_DEEPSLATE.getDefaultState();
+    private static final BlockState FLOOR = Blocks.STONE_BRICKS.getDefaultState();
+    private DungeonGenerator() {}
+
+    public static final class Structure {
+        public final ServerWorld world;
+        public final BlockPos origin;
+        private final Map<BlockPos, BlockState> placed = new LinkedHashMap<>();
+        Structure(ServerWorld world, BlockPos origin) { this.world = world; this.origin = origin.toImmutable(); }
+        public BlockPos pos(int x, int y, int z) { return origin.add(x, y, z); }
+        public Vec3d point(double x, double y, double z) { return new Vec3d(origin.getX()+x, origin.getY()+y, origin.getZ()+z); }
+        public BlockPos lever() { return pos(10, 5, 8); }
+        public BlockPos plate() { return pos(36, 1, 5); }
+        private void place(int x, int y, int z, BlockState state) { put(pos(x,y,z), state); }
+        private void put(BlockPos pos, BlockState state) {
+            world.setBlockState(pos, state, Block.NOTIFY_ALL);
+            if (state.isAir()) placed.remove(pos); else placed.put(pos.toImmutable(), state);
+        }
+        /** Only replace a block still belonging to this structure, never unrelated player content. */
+        private boolean removeOwned(BlockPos pos) {
+            BlockState previous = placed.get(pos);
+            if (previous == null) return world.getBlockState(pos).isAir();
+            BlockState now = world.getBlockState(pos);
+            if (!now.isOf(previous.getBlock())) return false;
+            put(pos, Blocks.AIR.getDefaultState());
+            return true;
+        }
+        public boolean openFirstDoor() {
+            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) {
+                BlockPos p=pos(14,y,z); BlockState old=placed.get(p);
+                if (old != null && !world.getBlockState(p).isOf(old.getBlock())) return false;
+                if (old == null && !world.getBlockState(p).isAir()) return false;
+            }
+            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) removeOwned(pos(14,y,z));
+            return true;
+        }
+        public boolean openBridge() {
+            for (int x=26;x<=33;x++) for (int z=4;z<=6;z++) if (!world.getBlockState(pos(x,0,z)).isAir()) return false;
+            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) {
+                BlockPos p=pos(25,y,z); BlockState old=placed.get(p);
+                if (old == null || !world.getBlockState(p).isOf(old.getBlock())) return false;
+            }
+            for (int y=1;y<=3;y++) for (int z=4;z<=6;z++) removeOwned(pos(25,y,z));
+            for (int x=26;x<=33;x++) for (int z=4;z<=6;z++) place(x,0,z,FLOOR);
+            return true;
+        }
+        public void resetLever() {
+            BlockPos p=lever(); BlockState state=world.getBlockState(p);
+            if (state.isOf(Blocks.LEVER) && state.get(net.minecraft.block.LeverBlock.POWERED))
+                put(p, state.with(net.minecraft.block.LeverBlock.POWERED,false));
+        }
+        public void cleanup() {
+            for (var entry : new LinkedHashMap<>(placed).entrySet()) {
+                BlockState current=world.getBlockState(entry.getKey());
+                if (current.equals(entry.getValue()) || current.isOf(Blocks.LEVER) && entry.getValue().isOf(Blocks.LEVER)
+                        || current.isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE) && entry.getValue().isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE))
+                    world.setBlockState(entry.getKey(), Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+            }
+            placed.clear();
+        }
+    }
+
+    public static Structure generate(ServerWorld world, BlockPos origin) {
+        if (origin.getY() - 5 < world.getBottomY() || origin.getY() + HEIGHT + 1 >= world.getTopY())
+            throw new IllegalStateException("Недостаточно высоты для храма.");
+        if (!world.getWorldBorder().contains(origin.add(-2,0,-2)) || !world.getWorldBorder().contains(origin.add(LENGTH+2,0,WIDTH+2)))
+            throw new IllegalStateException("Храм выходит за границу мира.");
+        Box box = new Box(origin.add(-2,-5,-2), origin.add(LENGTH+3,HEIGHT+2,WIDTH+3));
+        if (!world.getOtherEntities(null, box).isEmpty()) throw new IllegalStateException("Место занято существами.");
+        for (int x=-2;x<=LENGTH+2;x++) for (int z=-2;z<=WIDTH+2;z++) for (int y=-5;y<=HEIGHT+1;y++) {
+            BlockPos p=origin.add(x,y,z);
+            if (!world.getBlockState(p).isAir() || !world.getFluidState(p).isEmpty() || world.getBlockEntity(p)!=null)
+                throw new IllegalStateException("Место для храма занято; существующие блоки не изменены.");
+        }
+        Structure s=new Structure(world,origin);
+        try {
+            for (int x=0;x<LENGTH;x++) for (int z=0;z<WIDTH;z++) {
+                if (x<=25 || x>=34 || z==0 || z==10) s.place(x,0,z,FLOOR);
+            }
+            // Side walls contain players without filling the pit.
+            for (int x=0;x<LENGTH;x++) for (int y=1;y<=5;y++) { s.place(x,y,0,WALL); s.place(x,y,10,WALL); }
+            for (int z=1;z<10;z++) for (int y=1;y<=5;y++) { s.place(0,y,z,WALL); s.place(42,y,z,WALL); }
+            // Four-block wall, with an isolated lever behind a barred cage.
+            for (int z=1;z<10;z++) for (int y=1;y<=4;y++) s.place(8,y,z,WALL);
+            for (int y=1;y<=5;y++) for (int z=1;z<10;z++) s.place(14,y,z,WALL);
+            s.place(10,4,8,WALL);
+            s.place(10,5,8,Blocks.LEVER.getDefaultState());
+            for (int x=9;x<=11;x++) for (int z=7;z<=9;z++) for (int y=5;y<=6;y++)
+                if ((x==9 || x==11 || z==7 || z==9 || y==6) && !(x==10 && z==8 && y==5)) s.place(x,y,z,Blocks.IRON_BARS.getDefaultState());
+            // A ceiling prevents grappling over the divider rather than through the window.
+            for (int x=15;x<=41;x++) for (int z=1;z<10;z++) s.place(x,11,z,WALL);
+            // Glass divider with a 2x2 window at its upper edge.
+            for (int z=1;z<10;z++) for (int y=1;y<=10;y++)
+                if (!(z>=4 && z<=5 && y>=8 && y<=9)) s.place(25,y,z,Blocks.GLASS.getDefaultState());
+            // Launch podium and its stairs.
+            for (int x=17;x<=21;x++) for (int z=4;z<=6;z++) for (int y=1;y<=Math.min(4,x-16);y++) s.place(x,y,z,FLOOR);
+            s.place(36,1,5,Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE.getDefaultState());
+            return s;
+        } catch (RuntimeException e) { s.cleanup(); throw e; }
+    }
+}
