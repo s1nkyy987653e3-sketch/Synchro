@@ -48,9 +48,10 @@ public final class DummyGameTests implements FabricGameTest {
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 120)
     public void actualFall(TestContext context) {
         for (int x = 0; x < 6; x++) for (int z = 0; z < 6; z++) context.setBlockState(x, 0, z, Blocks.STONE);
-        ServerPlayerEntity player = playerAt(context, 2, 9, 2);
+        ServerPlayerEntity player = playerAt(context, 2, 2, 2);
         command(player, "synchro test_dummy");
         SynchroDummyEntity dummy = linkedDummy(context, player);
+        dummy.setPosition(dummy.getX(), dummy.getY() + 7.0, dummy.getZ());
         float initial = player.getHealth();
         context.runAtTick(60, () -> {
             context.assertTrue(dummy.isOnGround(), "dummy did not land");
