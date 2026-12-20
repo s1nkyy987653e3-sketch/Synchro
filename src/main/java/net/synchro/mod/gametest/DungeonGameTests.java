@@ -706,6 +706,11 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(run.checkpoint==0 && player.getX()==s.origin.getX()+2.5 && dummy.getX()==player.getX()
                     && s.world.getBlockState(s.pos(14,1,5)).isOf(Blocks.POLISHED_DEEPSLATE)
                     && !s.world.getBlockState(s.lever()).get(LeverBlock.POWERED),"warp 1 did not reset the pair and door");
+            player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
+            c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"could not set up carry before warp");
+            commands.executeWithPrefix(source,"synchro dungeon warp boss");
+            c.assertTrue(run.checkpoint==3 && run.boss!=null && !dummy.hasVehicle() && !player.hasPassengers()
+                    && dummy.getX()==player.getX(),"warp did not safely release and move carried dummy");
             DungeonService.leave(player);
             c.complete();
         });
