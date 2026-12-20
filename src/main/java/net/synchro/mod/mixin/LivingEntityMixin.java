@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin {
     @Unique private final Deque<Float> synchro$damageHealth = new ArrayDeque<>();
+    @Unique private boolean synchro$sharedTotemUsed;
     @Unique private final Deque<Float> synchro$healingHealth = new ArrayDeque<>();
 
     @Unique private boolean synchro$isParticipant() {
@@ -31,7 +32,19 @@ public abstract class LivingEntityMixin {
 
     @Inject(method = "damage", at = @At("RETURN"))
     private void synchro$afterDamage(DamageSource source, float amount, CallbackInfoReturnable<Boolean> cir) {
-        if (synchro$isParticipant()) SoulLinkService.afterDamage((LivingEntity) (Object) this, synchro$damageHealth.pop(), source);
+        if (synchro$isParticipant()) {
+            float before = synchro$damageHealth.pop();
+            if (synchro$sharedTotemUsed) synchro$sharedTotemUsed = false;
+            else SoulLinkService.afterDamage((LivingEntity) (Object) this, before, source);
+        }
+    }
+
+    @Inject(method = "tryUseTotem", at = @At("HEAD"), cancellable = true)
+    private void synchro$trySharedTotem(DamageSource source, CallbackInfoReturnable<Boolean> cir) {
+        if (synchro$isParticipant() && SoulLinkService.trySharedTotem((LivingEntity) (Object) this)) {
+            synchro$sharedTotemUsed = true;
+            cir.setReturnValue(true);
+        }
     }
 
     @Inject(method = "heal", at = @At("HEAD"))

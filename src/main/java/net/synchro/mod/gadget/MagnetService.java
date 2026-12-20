@@ -29,6 +29,7 @@ import net.synchro.mod.session.SessionManager;
 public final class MagnetService {
     public static final double RANGE = 18.0;
     private static final Map<UUID, Long> LAST_SWITCH = new HashMap<>();
+    private static final Map<UUID, UUID> LOCKS = new HashMap<>();
     private MagnetService() {}
 
     public static void onUse(ServerPlayerEntity player) {
@@ -66,33 +67,54 @@ public final class MagnetService {
     }
 
     public static void pullTick(ServerPlayerEntity player) {
-        if (!player.isAlive() || player.isSpectator() || player.hasVehicle()) return;
+        if (!player.isAlive() || player.isSpectator() || player.hasVehicle()) { release(player); return; }
         LivingEntity target = partner(player);
         if (target == null || !target.isAlive() || target.isRemoved() || target.getWorld() != player.getWorld()
-                || target.hasVehicle() || target.hasPassengers()) return;
-        GadgetRaycast.Ray ray = GadgetRaycast.cast(player, RANGE, RaycastContext.ShapeType.OUTLINE);
-        if (!GadgetRaycast.hitsBeforeBlock(ray, target)) return;
-        Vec3d toPlayer = player.getEyePos().subtract(target.getBoundingBox().getCenter());
-        double distance = toPlayer.length();
-        if (distance > 1.5) {
-            Vec3d velocity = target.getVelocity().multiply(0.65).add(toPlayer.normalize().multiply(0.18));
-            if (velocity.lengthSquared() > 0.65 * 0.65) velocity = velocity.normalize().multiply(0.65);
-            target.setVelocity(velocity);
-            target.velocityModified = true;
-            if (target instanceof ServerPlayerEntity targetPlayer && targetPlayer.networkHandler != null)
-                targetPlayer.networkHandler.sendPacket(new EntityVelocityUpdateS2CPacket(target));
+                || target.hasVehicle() || target.hasPassengers()) { release(player); return; }
+        ServerWorld world = player.getServerWorld();
+        Vec3d eye = player.getEyePos();
+        Vec3d center = target.getBoundingBox().getCenter();
+        Vec3d direction = player.getRotationVec(1.0f).normalize();
+        Vec3d offset = center.subtract(eye);
+        double along = offset.dotProduct(direction);
+        boolean locked = target.getUuid().equals(LOCKS.get(player.getUuid()));
+        double radius = locked ? 2.5 : 1.8;
+        double sideways = offset.subtract(direction.multiply(along)).lengthSquared();
+        if (along < 0 || offset.lengthSquared() > RANGE * RANGE || sideways > radius * radius
+                || !GadgetRaycast.chunksLoaded(world, eye, center)) { release(player); return; }
+        BlockHitResult visibility = world.raycast(new RaycastContext(eye, center, RaycastContext.ShapeType.COLLIDER,
+                RaycastContext.FluidHandling.NONE, player));
+        if (visibility.getType() != HitResult.Type.MISS) { release(player); return; }
+        if (!locked) {
+            LOCKS.put(player.getUuid(), target.getUuid());
+            Vec3d v = target.getVelocity();
+            target.setVelocity(v.x, Math.max(0, v.y), v.z);
         }
-        if (!target.isOnGround() && target.fallDistance > 0) target.fallDistance = 0;
+        target.fallDistance = 0;
+        // Keep the target's centre ahead of the eyes, shortening the point if a wall is close.
+        Vec3d end = eye.add(direction.multiply(2.5));
+        BlockHitResult near = world.raycast(new RaycastContext(eye, end, RaycastContext.ShapeType.COLLIDER,
+                RaycastContext.FluidHandling.NONE, player));
+        double distance = near.getType() == HitResult.Type.BLOCK ? Math.max(0.5, eye.distanceTo(near.getPos()) - 0.4) : 2.5;
+        Vec3d desired = eye.add(direction.multiply(distance));
+        Vec3d velocity = target.getVelocity().multiply(0.65).add(desired.subtract(center).multiply(0.14));
+        if (!locked && velocity.y < 0) velocity = new Vec3d(velocity.x, 0, velocity.z);
+        if (velocity.lengthSquared() > 0.65 * 0.65) velocity = velocity.normalize().multiply(0.65);
+        target.setVelocity(velocity);
+        target.velocityModified = true;
+        if (target instanceof ServerPlayerEntity targetPlayer && targetPlayer.networkHandler != null)
+            targetPlayer.networkHandler.sendPacket(new EntityVelocityUpdateS2CPacket(target));
         if (player.age % 4 == 0) {
-            Vec3d midpoint = ray.start().add(target.getBoundingBox().getCenter()).multiply(0.5);
-            player.getServerWorld().spawnParticles(ParticleTypes.ELECTRIC_SPARK, midpoint.x, midpoint.y, midpoint.z, 2, 0.05, 0.05, 0.05, 0.0);
+            Vec3d midpoint = eye.add(center).multiply(0.5);
+            world.spawnParticles(ParticleTypes.ELECTRIC_SPARK, midpoint.x, midpoint.y, midpoint.z, 2, 0.05, 0.05, 0.05, 0.0);
         }
     }
 
+    public static void release(ServerPlayerEntity player) { LOCKS.remove(player.getUuid()); }
     private static LivingEntity partner(ServerPlayerEntity player) {
         var session = SessionManager.find(player.getUuid());
         return session == null ? null : session.partner(player.getUuid());
     }
-    public static void clear(UUID player) { LAST_SWITCH.remove(player); }
-    public static void clearAll() { LAST_SWITCH.clear(); }
+    public static void clear(UUID player) { LAST_SWITCH.remove(player); LOCKS.remove(player); }
+    public static void clearAll() { LAST_SWITCH.clear(); LOCKS.clear(); }
 }

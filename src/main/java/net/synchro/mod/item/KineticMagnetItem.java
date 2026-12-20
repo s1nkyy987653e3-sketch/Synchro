@@ -16,7 +16,10 @@ public final class KineticMagnetItem extends Item {
     public static void begin(World world, PlayerEntity player, Hand hand) {
         if (player.isSpectator() || !player.isAlive()) return;
         player.setCurrentHand(hand);
-        if (!world.isClient && player instanceof ServerPlayerEntity serverPlayer) MagnetService.onUse(serverPlayer);
+        if (!world.isClient && player instanceof ServerPlayerEntity serverPlayer) {
+            MagnetService.release(serverPlayer);
+            MagnetService.onUse(serverPlayer);
+        }
     }
 
     @Override public TypedActionResult<ItemStack> use(World world, PlayerEntity player, Hand hand) {
@@ -30,4 +33,8 @@ public final class KineticMagnetItem extends Item {
     @Override public void usageTick(World world, LivingEntity user, ItemStack stack, int remainingUseTicks) {
         if (!world.isClient && user instanceof ServerPlayerEntity player) MagnetService.pullTick(player);
     }
+    @Override public void onStoppedUsing(ItemStack stack, World world, LivingEntity user, int remainingUseTicks) {
+        if (!world.isClient && user instanceof ServerPlayerEntity player) MagnetService.release(player);
+    }
+
 }

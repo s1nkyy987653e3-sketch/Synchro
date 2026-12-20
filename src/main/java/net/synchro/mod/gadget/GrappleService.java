@@ -24,7 +24,6 @@ import net.synchro.mod.item.SynchroItems;
 /** Temporary server-thread-only grapple anchors; no persistent world modifications. */
 public final class GrappleService {
     public static final double RANGE = 22.0;
-    private static final int MAX_TICKS = 200;
     private static final Map<UUID, Anchor> ACTIVE = new HashMap<>();
     private static final Map<UUID, Long> LAST_TOGGLE = new HashMap<>();
     private GrappleService() {}
@@ -49,7 +48,7 @@ public final class GrappleService {
         if (ray == null || ray.blockHit().getType() != HitResult.Type.BLOCK) return false;
         BlockHitResult hit = ray.blockHit();
         BlockState state = world.getBlockState(hit.getBlockPos());
-        if (!state.isSideSolidFullSquare(world, hit.getBlockPos(), hit.getSide())) return false;
+        if (state.getCollisionShape(world, hit.getBlockPos()).isEmpty()) return false;
         ACTIVE.put(player.getUuid(), new Anchor(player, world, hit.getBlockPos().toImmutable(), state.getBlock(),
                 hit.getSide(), hit.getPos(), hand, now));
         player.sendMessage(Text.translatable("message.synchro.grapple_attached"), true);
@@ -64,31 +63,19 @@ public final class GrappleService {
             if (!player.isAlive() || player.isRemoved() || player.isSpectator() || player.isSneaking()
                     || player.hasVehicle() || player.hasPassengers() || player.getWorld() != world
                     || !player.getStackInHand(anchor.hand()).isOf(SynchroItems.GRAPPLE)
-                    || world.getTime() - anchor.started() > MAX_TICKS || !world.isChunkLoaded(anchor.pos())) {
+                    || !world.isChunkLoaded(anchor.pos())) {
                 cancel(player);
                 continue;
             }
             BlockState state = world.getBlockState(anchor.pos());
-            if (state.getBlock() != anchor.block() || !state.isSideSolidFullSquare(world, anchor.pos(), anchor.face())) {
+            if (state.getBlock() != anchor.block() || state.getCollisionShape(world, anchor.pos()).isEmpty()) {
                 cancel(player);
                 continue;
             }
             Vec3d eye = player.getEyePos();
-            Vec3d beyondFace = anchor.hit().add(-anchor.face().getOffsetX() * 0.05,
-                    -anchor.face().getOffsetY() * 0.05, -anchor.face().getOffsetZ() * 0.05);
-            if (eye.squaredDistanceTo(anchor.hit()) > RANGE * RANGE || !GadgetRaycast.chunksLoaded(world, eye, beyondFace)) {
-                cancel(player);
-                continue;
-            }
-            BlockHitResult visibility = world.raycast(new RaycastContext(eye, beyondFace, RaycastContext.ShapeType.COLLIDER,
-                    RaycastContext.FluidHandling.NONE, player));
-            if (visibility.getType() != HitResult.Type.BLOCK || !visibility.getBlockPos().equals(anchor.pos())) {
-                cancel(player);
-                continue;
-            }
             player.fallDistance = 0;
             Vec3d delta = anchor.hit().subtract(eye);
-            if (delta.lengthSquared() <= 1.4 * 1.4) {
+            if (delta.lengthSquared() <= 1.5 * 1.5) {
                 cancel(player);
                 continue;
             }

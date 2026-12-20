@@ -5,6 +5,9 @@ import net.minecraft.block.Blocks;
 import net.minecraft.block.LeverBlock;
 import net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.entity.effect.StatusEffects;
+import net.synchro.mod.soul.SoulLinkService;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.TestContext;
@@ -79,4 +82,79 @@ public final class GadgetGameTests implements FabricGameTest {
         GrappleService.clear(p);
         c.complete();
     }
+    @GameTest(templateName = EMPTY_STRUCTURE)
+    public void softLockArrestsFallAndTracksView(TestContext c) {
+        ServerPlayerEntity p = player(c);
+        command(p, "synchro test_dummy");
+        var target = SessionManager.find(p.getUuid()).second();
+        Vec3d pos = center(c, 3, 2, 7);
+        target.setPosition(pos.x, pos.y - .5, pos.z);
+        p.lookAt(EntityAnchor.EYES, center(c, 2, 3, 7));
+        target.setVelocity(0, -2, 0);
+        target.fallDistance = 20;
+        MagnetService.pullTick(p);
+        c.assertTrue(target.getVelocity().y >= 0 && target.fallDistance == 0, "soft lock did not arrest fall");
+        c.assertTrue(target.getVelocity().z < 0, "soft lock did not pull near miss");
+        target.setVelocity(Vec3d.ZERO);
+        p.lookAt(EntityAnchor.EYES, center(c, 2, 5, 7));
+        MagnetService.pullTick(p);
+        c.assertTrue(target.getVelocity().y > 0, "soft lock did not follow raised view");
+        MagnetService.release(p);
+        command(p, "synchro clear_dummy");
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE)
+    public void grapplePartialBlocksAndStableTension(TestContext c) {
+        ServerPlayerEntity p = player(c);
+        p.setStackInHand(Hand.MAIN_HAND, new ItemStack(SynchroItems.GRAPPLE));
+        for (var block : new net.minecraft.block.Block[] {Blocks.OAK_LEAVES, Blocks.OAK_FENCE, Blocks.OAK_SLAB}) {
+            GrappleService.clear(p);
+            c.setBlockState(2, 3, 7, block);
+            p.lookAt(EntityAnchor.EYES, center(c, 2, 3, 7).add(0, -.25, 0));
+            c.assertTrue(GrappleService.toggle(p, Hand.MAIN_HAND), "cannot anchor on " + block);
+            c.setBlockState(2, 3, 5, Blocks.STONE);
+            GrappleService.tick(p.getServer());
+            c.assertTrue(GrappleService.isActive(p), "false line-of-sight break on " + block);
+            c.setBlockState(2, 3, 5, Blocks.AIR);
+        }
+        p.setSneaking(true);
+        GrappleService.tick(p.getServer());
+        c.assertTrue(!GrappleService.isActive(p), "sneaking did not detach");
+        GrappleService.clear(p);
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE)
+    public void partnerTotemSavesLethalDummyDamage(TestContext c) {
+        ServerPlayerEntity p = player(c);
+        command(p, "synchro test_dummy");
+        var session = SessionManager.find(p.getUuid());
+        var dummy = session.second();
+        p.setStackInHand(Hand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        dummy.damage(c.getWorld().getDamageSources().generic(), 100);
+        c.assertTrue(SessionManager.find(p.getUuid()) == session, "totem failed to preserve link");
+        c.assertTrue(p.isAlive() && dummy.isAlive(), "totem failed to save both participants");
+        c.assertTrue(p.getHealth() == 1 && dummy.getHealth() == 1 && session.health().current() == 1, "totem health is not shared one");
+        c.assertTrue(p.getOffHandStack().isEmpty(), "totem was not consumed");
+        c.assertTrue(p.hasStatusEffect(StatusEffects.REGENERATION) && dummy.hasStatusEffect(StatusEffects.ABSORPTION), "totem effects missing");
+        command(p, "synchro clear_dummy");
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE)
+    public void sharedTotemFromEitherPlayer(TestContext c) {
+        ServerPlayerEntity first = player(c);
+        ServerPlayerEntity second = player(c);
+        var session = SessionManager.link(first, second);
+        SoulLinkService.initialize(session);
+        second.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        first.damage(c.getWorld().getDamageSources().generic(), 100);
+        c.assertTrue(first.isAlive() && second.isAlive(), "partner totem did not save players");
+        c.assertTrue(first.getHealth() == 1 && second.getHealth() == 1, "health not shared after totem");
+        c.assertTrue(second.getMainHandStack().isEmpty(), "partner totem not consumed");
+        SessionManager.unlink(first.getUuid());
+        c.complete();
+    }
+
 }

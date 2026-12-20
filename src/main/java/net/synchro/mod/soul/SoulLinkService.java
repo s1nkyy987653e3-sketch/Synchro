@@ -2,6 +2,14 @@ package net.synchro.mod.soul;
 
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.EntityStatuses;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.util.Hand;
+import net.minecraft.advancement.criterion.Criteria;
+import net.minecraft.stat.Stats;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
@@ -22,6 +30,47 @@ public final class SoulLinkService {
         session.second().setHealth(session.health().current());
         send(session.first(), session.health().current());
         if (session.second() instanceof ServerPlayerEntity player) send(player, session.health().current());
+    }
+
+    /** Called before vanilla death handling, while both inventories are still intact. */
+    public static boolean trySharedTotem(LivingEntity actor) {
+        if (actor.getWorld().isClient) return false;
+        Session session = SessionManager.find(actor.getUuid());
+        if (session == null) return false;
+        LivingEntity other = session.partner(actor.getUuid());
+        if (other.isRemoved() || !other.isAlive()) return false;
+        LivingEntity holder = null;
+        Hand hand = null;
+        for (LivingEntity candidate : new LivingEntity[] {actor, other}) {
+            for (Hand candidateHand : Hand.values()) {
+                if (candidate.getStackInHand(candidateHand).isOf(Items.TOTEM_OF_UNDYING)) {
+                    holder = candidate;
+                    hand = candidateHand;
+                    break;
+                }
+            }
+            if (holder != null) break;
+        }
+        if (holder == null) return false;
+        ItemStack stack = holder.getStackInHand(hand);
+        ItemStack used = stack.copy();
+        stack.decrement(1);
+        if (holder instanceof ServerPlayerEntity player) {
+            player.incrementStat(Stats.USED.getOrCreateStat(Items.TOTEM_OF_UNDYING));
+            Criteria.USED_TOTEM.trigger(player, used);
+        }
+        session.health().damage(session.health().current());
+        session.health().heal(1.0f);
+        for (LivingEntity participant : new LivingEntity[] {actor, other}) {
+            participant.setHealth(session.health().current());
+            participant.clearStatusEffects();
+            participant.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 900, 1));
+            participant.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 100, 1));
+            participant.addStatusEffect(new StatusEffectInstance(StatusEffects.FIRE_RESISTANCE, 800, 0));
+            participant.getWorld().sendEntityStatus(participant, EntityStatuses.USE_TOTEM_OF_UNDYING);
+            if (participant instanceof ServerPlayerEntity player) send(player, session.health().current());
+        }
+        return true;
     }
 
     public static void afterDamage(LivingEntity actor, float before, DamageSource source) {
