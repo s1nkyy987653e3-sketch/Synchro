@@ -10,6 +10,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.fabric.impl.networking.RegistrationPayload;
+import net.minecraft.network.packet.s2c.common.CustomPayloadS2CPacket;
+import net.synchro.mod.network.CarryStatePayload;
 import net.minecraft.network.ClientConnection;
 import net.minecraft.network.packet.c2s.common.CustomPayloadC2SPacket;
 import net.minecraft.network.packet.s2c.play.EntityPassengersSetS2CPacket;
@@ -56,14 +60,24 @@ public final class CarryGameTests implements FabricGameTest {
 
     private static final class Capture extends ChannelOutboundHandlerAdapter {
         final List<EntityPassengersSetS2CPacket> packets = new ArrayList<>();
+        final List<CarryStatePayload> states = new ArrayList<>();
         @Override public void write(ChannelHandlerContext ctx, Object message, ChannelPromise promise) throws Exception {
             if (message instanceof EntityPassengersSetS2CPacket packet) packets.add(packet);
+            if (message instanceof CustomPayloadS2CPacket packet && packet.payload() instanceof CarryStatePayload state) states.add(state);
             super.write(ctx, message, promise);
         }
         boolean contains(int carrierId, int... expected) {
             return packets.stream().anyMatch(packet -> packet.getEntityId() == carrierId
                     && Arrays.equals(packet.getPassengerIds(), expected));
         }
+        boolean containsState(int carrierId, int passengerId) {
+            return states.stream().anyMatch(state -> state.carrierId() == carrierId && state.passengerId() == passengerId);
+        }
+    }
+
+    private static void registerCarryChannel(ServerPlayerEntity player) {
+        player.networkHandler.onCustomPayload(new CustomPayloadC2SPacket(
+                new RegistrationPayload(RegistrationPayload.REGISTER, List.of(CarryStatePayload.ID.id()))));
     }
 
     private static EmbeddedChannel connectionChannel(ServerPlayerEntity player) {
@@ -88,6 +102,10 @@ public final class CarryGameTests implements FabricGameTest {
         observer.teleport(context.getWorld(), player.getX() - 2, player.getY(), player.getZ(), 0, 0);
         context.getWorld().getChunkManager().updatePosition(player);
         context.getWorld().getChunkManager().updatePosition(observer);
+        registerCarryChannel(player);
+        registerCarryChannel(observer);
+        context.assertTrue(ServerPlayNetworking.canSend(player, CarryStatePayload.ID), "carrier channel was not registered");
+        context.assertTrue(ServerPlayNetworking.canSend(observer, CarryStatePayload.ID), "observer channel was not registered");
         EmbeddedChannel carrierChannel = connectionChannel(player);
         EmbeddedChannel observerChannel = connectionChannel(observer);
         Capture carrierPackets = new Capture();
@@ -101,12 +119,16 @@ public final class CarryGameTests implements FabricGameTest {
             observerChannel.runPendingTasks();
             context.assertTrue(carrierPackets.contains(player.getId(), dummy.getId()), "carrier did not receive mount packet");
             context.assertTrue(observerPackets.contains(player.getId(), dummy.getId()), "observer did not receive mount packet");
+            context.assertTrue(carrierPackets.containsState(player.getId(), dummy.getId()), "carrier did not receive carry state");
+            context.assertTrue(observerPackets.containsState(player.getId(), dummy.getId()), "observer did not receive carry state");
             player.setSneaking(true);
             CarryService.tick(player.getServer());
             carrierChannel.runPendingTasks();
             observerChannel.runPendingTasks();
             context.assertTrue(carrierPackets.contains(player.getId()), "carrier did not receive dismount packet");
             context.assertTrue(observerPackets.contains(player.getId()), "observer did not receive dismount packet");
+            context.assertTrue(carrierPackets.containsState(player.getId(), -1), "carrier did not receive cleared carry state");
+            context.assertTrue(observerPackets.containsState(player.getId(), -1), "observer did not receive cleared carry state");
             carrierChannel.pipeline().remove(carrierPackets);
             observerChannel.pipeline().remove(observerPackets);
             SessionManager.unlink(player.getUuid());
