@@ -17,7 +17,8 @@
       "net.synchro.mod.gametest.CarryGameTests",
       "net.synchro.mod.gametest.GadgetGameTests",
       "net.synchro.mod.gametest.DungeonGameTests",
-      "net.synchro.mod.gametest.BossCombatCycleGameTests"
+      "net.synchro.mod.gametest.BossCombatCycleGameTests",
+      "net.synchro.mod.gametest.WindCurrentGameTests"
     ]
   },
   "mixins": [
