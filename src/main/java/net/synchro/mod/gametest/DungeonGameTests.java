@@ -68,7 +68,7 @@ public final class DungeonGameTests implements FabricGameTest {
         var plate=s.world.getBlockState(s.plate());
         s.world.setBlockState(s.plate(),plate.with(WeightedPressurePlateBlock.POWER,1));
         DungeonService.tick(player.getServer());
-        c.assertTrue(run.checkpoint==2 && s.world.getBlockState(s.pos(30,0,5)).isOf(Blocks.STONE_BRICKS),"second checkpoint failed");
+        c.assertTrue(run.checkpoint==2 && s.world.getBlockState(s.pos(30,0,5)).isOf(Blocks.STONE_BRICKS),"second checkpoint failed: cp="+run.checkpoint+" plate="+s.world.getBlockState(s.plate())+" dummy="+dummy.getPos()+" door="+s.world.getBlockState(s.pos(25,1,5))+" pit="+s.world.getBlockState(s.pos(30,0,5)));
         BlockPos generated=s.pos(3,0,3);
         DungeonService.leave(player);
         c.assertTrue(player.getPos().squaredDistanceTo(start)<0.001,"leave did not restore original position");
