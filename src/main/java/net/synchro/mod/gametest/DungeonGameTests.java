@@ -511,6 +511,11 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(((net.synchro.mod.mixin.BlockDisplayEntityAccessor)visuals.shield()).synchro$getBlockState().isOf(Blocks.IRON_BLOCK)
                     && ((net.synchro.mod.mixin.BlockDisplayEntityAccessor)visuals.core()).synchro$getBlockState().isOf(Blocks.AMETHYST_BLOCK),"boss display block types incorrect");
             c.assertTrue(!visuals.shield().saveNbt(new net.minecraft.nbt.NbtCompound()) && !visuals.core().saveNbt(new net.minecraft.nbt.NbtCompound()),"temporary visuals would persist in world saves");
+            player.teleport(s.world,s.origin.getX()+48.5,s.origin.getY()+1,run.boss.boss.getZ()+.875,0,0);
+            player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,new Vec3d(run.boss.boss.getX()-.92,run.boss.boss.getY()+1.3,run.boss.boss.getZ()+.875));
+            var ray=net.synchro.mod.gadget.GadgetRaycast.castMagnet(player,18,net.minecraft.world.RaycastContext.ShapeType.COLLIDER);
+            c.assertTrue(ray!=null && !net.synchro.mod.gadget.GadgetRaycast.hitsBeforeBlock(ray,run.boss.boss),"test did not aim outside boss hitbox");
+            c.assertTrue(net.synchro.mod.boss.BossEncounter.pull(player),"magnet failed to grab the edge of the display shield");
         });
         for (int cycle=0;cycle<3;cycle++) {
             final int which=cycle;
@@ -625,6 +630,29 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(drops.stream().filter(e -> e.getStack().isOf(net.minecraft.item.Items.DIAMOND)).mapToInt(e -> e.getStack().getCount()).sum()>=3
                     && drops.stream().anyMatch(e -> e.getStack().isOf(net.minecraft.item.Items.NETHERITE_INGOT))
                     && drops.stream().anyMatch(e -> e.getStack().isOf(net.minecraft.item.Items.TOTEM_OF_UNDYING)),"full inventory did not drop rewards at return position");
+            c.complete();
+        });
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200, batchId = "boss_visual_cleanup")
+    public void bossDisplaysRemovedOnDisconnect(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld();
+        var pos=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
+        DungeonService.start(player);
+        var run=DungeonService.find(player);
+        c.runAtTick(80, () -> {
+            c.assertTrue(run!=null && run.session!=null,"dummy not ready");
+            var s=run.structure;
+            run.checkpoint=2;
+            player.teleport(s.world,s.origin.getX()+46.5,s.origin.getY()+1,s.origin.getZ()+7.5,0,0);
+            run.session.second().requestTeleport(s.origin.getX()+46.5,s.origin.getY()+1,s.origin.getZ()+10.5);
+            DungeonService.tick(player.getServer());
+            c.assertTrue(run.boss!=null,"boss did not spawn");
+            var shield=run.boss.visuals().shield(); var core=run.boss.visuals().core();
+            c.assertTrue(!shield.saveSelfNbt(new net.minecraft.nbt.NbtCompound()) && !core.saveSelfNbt(new net.minecraft.nbt.NbtCompound()),"displays are serializable");
+            DungeonService.onDisconnect(player);
+            c.assertTrue(shield.isRemoved() && core.isRemoved() && DungeonService.find(player)==null,"disconnect leaked boss visuals");
             c.complete();
         });
     }
