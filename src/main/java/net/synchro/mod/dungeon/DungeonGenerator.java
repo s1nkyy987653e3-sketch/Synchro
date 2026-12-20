@@ -99,7 +99,7 @@ public final class DungeonGenerator {
             for (int z=1;z<10;z++) for (int y=1;y<=4;y++) s.place(8,y,z,WALL);
             for (int y=1;y<=5;y++) for (int z=1;z<10;z++) s.place(14,y,z,WALL);
             s.place(10,4,8,WALL);
-            s.place(10,5,8,Blocks.LEVER.getDefaultState());
+            s.place(10,5,8,Blocks.LEVER.getDefaultState().with(net.minecraft.block.WallMountedBlock.FACE, net.minecraft.block.enums.BlockFace.FLOOR));
             for (int x=9;x<=11;x++) for (int z=7;z<=9;z++) for (int y=5;y<=6;y++)
                 if ((x==9 || x==11 || z==7 || z==9 || y==6) && !(x==10 && z==8 && y==5)) s.place(x,y,z,Blocks.IRON_BARS.getDefaultState());
             // A ceiling prevents grappling over the divider rather than through the window.
