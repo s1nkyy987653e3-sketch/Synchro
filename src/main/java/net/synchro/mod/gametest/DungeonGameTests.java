@@ -29,8 +29,13 @@ public final class DungeonGameTests implements FabricGameTest {
     private static final class SpawnCapture extends io.netty.channel.ChannelOutboundHandlerAdapter {
         final java.util.List<net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket> packets=new java.util.ArrayList<>();
         @Override public void write(io.netty.channel.ChannelHandlerContext ctx,Object message,io.netty.channel.ChannelPromise promise) throws Exception {
-            if (message instanceof net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket packet) packets.add(packet);
+            collect(message);
             super.write(ctx,message,promise);
+        }
+        void collect(Object message) {
+            if (message instanceof net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket packet) packets.add(packet);
+            else if (message instanceof net.minecraft.network.packet.BundlePacket<?> bundle)
+                for (var packet:bundle.getPackets()) collect(packet);
         }
         boolean at(int id,Vec3d pos) {
             return packets.stream().anyMatch(packet -> packet.getEntityId()==id &&
