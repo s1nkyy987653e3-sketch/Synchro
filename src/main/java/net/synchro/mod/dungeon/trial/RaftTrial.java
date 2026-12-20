@@ -60,7 +60,14 @@ public final class RaftTrial {
         if (state.isAir()) placed.remove(p); else placed.put(p.toImmutable(),state);
     }
     private void place(int x,int y,int z,BlockState state) { put(pos(x,y,z),state); }
-    private boolean owned(BlockPos p,BlockState state) { return state.equals(placed.get(p)) && state.equals(world.getBlockState(p)); }
+    private boolean owned(BlockPos p,BlockState state) {
+        BlockState recorded=placed.get(p), current=world.getBlockState(p);
+        if (recorded==null) return false;
+        // Bar connections update when neighboring bars change; ownership is by
+        // block type, while unrelated replacement blocks remain protected.
+        if (state.isOf(Blocks.IRON_BARS)) return recorded.isOf(Blocks.IRON_BARS) && current.isOf(Blocks.IRON_BARS);
+        return state.equals(recorded) && state.equals(current);
+    }
     public static RaftTrial create(DungeonService.Run run) {
         RaftTrial r=new RaftTrial(run);
         if (r.origin.getY()-5<r.world.getBottomY() || r.origin.getY()+8>=r.world.getTopY()
@@ -192,7 +199,8 @@ public final class RaftTrial {
         active=false;
         var entries=new ArrayList<>(placed.entrySet());
         entries.sort((a,b) -> Integer.compare(b.getKey().getY(),a.getKey().getY()));
-        for (var e:entries) if (world.getBlockState(e.getKey()).equals(e.getValue()))
+        for (var e:entries) if (world.getBlockState(e.getKey()).equals(e.getValue())
+                || e.getValue().isOf(Blocks.IRON_BARS) && world.getBlockState(e.getKey()).isOf(Blocks.IRON_BARS))
             world.setBlockState(e.getKey(),Blocks.AIR.getDefaultState(),Block.NOTIFY_LISTENERS);
         placed.clear();
         for (ChunkPos chunk:tickets) {

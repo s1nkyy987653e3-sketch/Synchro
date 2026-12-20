@@ -214,7 +214,7 @@ public final class DungeonService {
             if (target==WarpTarget.ROOM_THREE) ensureTrapArena(run);
             if (target==WarpTarget.ROOM_FOUR) ensureRaftTrial(run);
         } catch (RuntimeException failure) {
-            LOGGER.error("Cannot prepare trap arena at {}",run.structure.origin,failure);
+            LOGGER.error("Cannot prepare destination {} at {}",target,run.structure.origin,failure);
             player.sendMessage(Text.literal("Переход отменён: "+failure.getMessage()),false);
             abortStart(run); return;
         }
