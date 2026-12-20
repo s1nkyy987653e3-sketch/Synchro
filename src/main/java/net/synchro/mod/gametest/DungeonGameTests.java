@@ -99,18 +99,20 @@ public final class DungeonGameTests implements FabricGameTest {
         var dummy=run.session.second();
         c.runAtTick(30, () -> {
             player.teleport(s.world,s.origin.getX()+18.5,s.origin.getY()+5,s.origin.getZ()+4.5,-90,-4);
-            player.setYaw(-90); player.setPitch(-4);
+            player.setYaw(-90); player.setPitch(-2);
             player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
             dummy.requestTeleport(s.origin.getX()+17.5,s.origin.getY()+5,s.origin.getZ()+4.5);
             c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"could not pick up dummy on launch platform");
             var carry=net.synchro.mod.carry.CarryService.find(player);
-            player.setYaw(-90); player.setPitch(-4); player.headYaw=-90; player.prevHeadYaw=-90;
+            player.setYaw(-90); player.setPitch(-2); player.headYaw=-90; player.prevHeadYaw=-90;
             c.assertTrue(player.getRotationVec(1).x>0.9, "incorrect player launch aim: "+player.getRotationVec(1)+" yaw="+player.getYaw()+" pitch="+player.getPitch()+" prevYaw="+player.prevYaw+" prevPitch="+player.prevPitch);
             c.assertTrue(net.synchro.mod.carry.CarryService.throwPassenger(player,new net.synchro.mod.network.ThrowRequestPayload(dummy.getId(),carry.token())), "throw failed");
             c.assertTrue(dummy.getVelocity().x>1,"incorrect launch impulse: "+dummy.getVelocity());
         });
+        StringBuilder flight=new StringBuilder();
+        for (int tick=33;tick<=39;tick++) { final int t=tick; c.runAtTick(tick, () -> flight.append(t).append(":").append(dummy.getX()-s.origin.getX()).append(",").append(dummy.getY()-s.origin.getY()).append("; ")); }
         c.runAtTick(40, () -> {
-            c.assertTrue(dummy.getX()>s.origin.getX()+25.3,"thrown dummy did not cross window: " + dummy.getPos()+" velocity="+dummy.getVelocity());
+            c.assertTrue(dummy.getX()>s.origin.getX()+25.3,"thrown dummy did not cross window: " + dummy.getPos()+" velocity="+dummy.getVelocity()+" flight="+flight);
             DungeonService.leave(player);
             c.complete();
         });
