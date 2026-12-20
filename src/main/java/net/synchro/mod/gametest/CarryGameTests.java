@@ -1,5 +1,18 @@
 package net.synchro.mod.gametest;
 
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.minecraft.network.ClientConnection;
+import net.minecraft.network.packet.s2c.play.EntityPassengersSetS2CPacket;
+import net.minecraft.server.network.ServerCommonNetworkHandler;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.Blocks;
@@ -38,6 +51,64 @@ public final class CarryGameTests implements FabricGameTest {
         context.assertTrue(dummy.getY() >= player.getY() + player.getHeight() - 0.4,
                 "passenger was not positioned above the carrier: " + dummy.getPos());
         return dummy;
+    }
+
+    private static final class Capture extends ChannelOutboundHandlerAdapter {
+        final List<EntityPassengersSetS2CPacket> packets = new ArrayList<>();
+        @Override public void write(ChannelHandlerContext ctx, Object message, ChannelPromise promise) throws Exception {
+            if (message instanceof EntityPassengersSetS2CPacket packet) packets.add(packet);
+            super.write(ctx, message, promise);
+        }
+        boolean contains(int carrierId, int... expected) {
+            return packets.stream().anyMatch(packet -> packet.getEntityId() == carrierId
+                    && Arrays.equals(packet.getPassengerIds(), expected));
+        }
+    }
+
+    private static EmbeddedChannel connectionChannel(ServerPlayerEntity player) {
+        try {
+            Field connectionField = Arrays.stream(ServerCommonNetworkHandler.class.getDeclaredFields())
+                    .filter(field -> field.getType() == ClientConnection.class).findFirst().orElseThrow();
+            connectionField.setAccessible(true);
+            ClientConnection connection = (ClientConnection) connectionField.get(player.networkHandler);
+            Field channelField = Arrays.stream(ClientConnection.class.getDeclaredFields())
+                    .filter(field -> field.getType() == Channel.class).findFirst().orElseThrow();
+            channelField.setAccessible(true);
+            return (EmbeddedChannel) channelField.get(connection);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot observe test connection", e);
+        }
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 100)
+    public void passengersAreSentToCarrierAndObserver(TestContext context) {
+        ServerPlayerEntity player = setup(context);
+        ServerPlayerEntity observer = context.createMockCreativeServerPlayerInWorld();
+        observer.refreshPositionAndAngles(player.getX() - 2, player.getY(), player.getZ(), 0, 0);
+        EmbeddedChannel carrierChannel = connectionChannel(player);
+        EmbeddedChannel observerChannel = connectionChannel(observer);
+        Capture carrierPackets = new Capture();
+        Capture observerPackets = new Capture();
+        carrierChannel.pipeline().addLast("synchro-capture", carrierPackets);
+        observerChannel.pipeline().addLast("synchro-capture", observerPackets);
+        context.runAtTick(10, () -> {
+            context.assertTrue(PlayerLookup.tracking(player).contains(observer), "observer is not tracking carrier");
+            SynchroDummyEntity dummy = pickUp(context, player);
+            carrierChannel.runPendingTasks();
+            observerChannel.runPendingTasks();
+            context.assertTrue(carrierPackets.contains(player.getId(), dummy.getId()), "carrier did not receive mount packet");
+            context.assertTrue(observerPackets.contains(player.getId(), dummy.getId()), "observer did not receive mount packet");
+            player.setSneaking(true);
+            CarryService.tick(player.getServer());
+            carrierChannel.runPendingTasks();
+            observerChannel.runPendingTasks();
+            context.assertTrue(carrierPackets.contains(player.getId()), "carrier did not receive dismount packet");
+            context.assertTrue(observerPackets.contains(player.getId()), "observer did not receive dismount packet");
+            carrierChannel.pipeline().remove(carrierPackets);
+            observerChannel.pipeline().remove(observerPackets);
+            SessionManager.unlink(player.getUuid());
+            context.complete();
+        });
     }
 
     @GameTest(templateName = EMPTY_STRUCTURE)
