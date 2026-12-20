@@ -21,7 +21,16 @@ jobs:
       - name: Run dummy GameTests
         timeout-minutes: 5
         run: |
-          ./gradlew runGametest --no-daemon --console=plain
+          set -o pipefail
+          ./gradlew runGametest --no-daemon --console=plain 2>&1 | tee gametest.log || {
+            python3 - <<'PYLOG'
+          from pathlib import Path
+          text = '\n'.join(Path('gametest.log').read_text(errors='replace').splitlines()[-180:])
+          text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=GameTest log::' + text)
+          PYLOG
+            exit 1
+          }
           python3 - <<'PYTEST'
           import xml.etree.ElementTree as ET
           root = ET.parse('build/gametest-results.xml').getroot()
