@@ -105,19 +105,19 @@ public final class DungeonGenerator {
         }
         public record WarpPlan(Map<BlockPos,BlockState> blocks, boolean leverPowered) { }
         /** Plan all puzzle changes before modifying any blocks. */
-        public WarpPlan planWarp(int target, java.util.Set<net.minecraft.entity.Entity> moving) {
-            if (target!=0 && target!=1 && target!=3) return null;
+        public WarpPlan planWarp(WarpTarget target, java.util.Set<net.minecraft.entity.Entity> moving) {
+            if (target==null) return null;
             if (!world.getBlockState(lever()).isOf(Blocks.LEVER)
                     || !world.getBlockState(plate()).isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE)) return null;
             Map<BlockPos,BlockState> desired=new LinkedHashMap<>();
             for (int y=1;y<=3;y++) for (int z=4;z<=6;z++)
-                desired.put(pos(14,y,z),target==0?WALL:Blocks.AIR.getDefaultState());
+                desired.put(pos(14,y,z),target==WarpTarget.ROOM_ONE?WALL:Blocks.AIR.getDefaultState());
             for (int y=1;y<=3;y++) for (int z=5;z<=7;z++)
-                desired.put(pos(25,y,z),target==3?Blocks.AIR.getDefaultState():Blocks.GLASS.getDefaultState());
+                desired.put(pos(25,y,z),target==WarpTarget.BOSS?Blocks.AIR.getDefaultState():Blocks.GLASS.getDefaultState());
             for (int x=26;x<=33;x++) for (int z=5;z<=7;z++)
-                desired.put(pos(x,0,z),target==3?FLOOR:Blocks.AIR.getDefaultState());
+                desired.put(pos(x,0,z),target==WarpTarget.BOSS?FLOOR:Blocks.AIR.getDefaultState());
             for (int y=1;y<=3;y++) for (int z=4;z<=6;z++)
-                desired.put(pos(42,y,z),target==3?Blocks.IRON_BARS.getDefaultState():WALL);
+                desired.put(pos(42,y,z),target==WarpTarget.BOSS?Blocks.IRON_BARS.getDefaultState():WALL);
             for (var entry:desired.entrySet()) {
                 BlockPos p=entry.getKey(); BlockState current=world.getBlockState(p), old=placed.get(p), next=entry.getValue();
                 if (old==null ? !current.isAir() : !current.isOf(old.getBlock())) return null;
@@ -128,7 +128,7 @@ public final class DungeonGenerator {
                 if (next.isAir()) volume=volume.stretch(0,1,0);
                 if (!world.getOtherEntities(null,volume,e -> !moving.contains(e)).isEmpty()) return null;
             }
-            return new WarpPlan(desired,target!=0);
+            return new WarpPlan(desired,target!=WarpTarget.ROOM_ONE);
         }
         public void applyWarp(WarpPlan plan) {
             for (var entry:plan.blocks().entrySet()) {

@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.item.ItemStack;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.synchro.mod.dungeon.DungeonService;
+import net.synchro.mod.dungeon.WarpTarget;
 import net.synchro.mod.item.SynchroItems;
 import net.synchro.mod.gadget.GadgetInteractions;
 import net.synchro.mod.gadget.GrappleService;
@@ -106,9 +107,9 @@ public final class SynchroMod implements ModInitializer {
                                 .then(literal("start").executes(ctx -> dungeonStart(ctx.getSource())))
                                 .then(literal("leave").executes(ctx -> dungeonLeave(ctx.getSource())))
                                 .then(literal("warp")
-                                        .then(literal("1").executes(ctx -> dungeonWarp(ctx.getSource(),0)))
-                                        .then(literal("2").executes(ctx -> dungeonWarp(ctx.getSource(),1)))
-                                        .then(literal("boss").executes(ctx -> dungeonWarp(ctx.getSource(),3)))))
+                                        .then(literal("1").executes(ctx -> dungeonWarp(ctx.getSource(),WarpTarget.ROOM_ONE)))
+                                        .then(literal("2").executes(ctx -> dungeonWarp(ctx.getSource(),WarpTarget.ROOM_TWO)))
+                                        .then(literal("boss").executes(ctx -> dungeonWarp(ctx.getSource(),WarpTarget.BOSS)))))
                         .then(literal("give_gadgets").executes(ctx -> giveGadgets(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("test_dummy").executes(ctx -> createDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
                         .then(literal("clear_dummy").executes(ctx -> clearDummy(ctx.getSource(), ctx.getSource().getPlayerOrThrow())))
@@ -188,7 +189,7 @@ public final class SynchroMod implements ModInitializer {
         }
     }
 
-    private static int dungeonWarp(ServerCommandSource source, int target) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+    private static int dungeonWarp(ServerCommandSource source, WarpTarget target) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         try {
             boolean moved=DungeonService.warp(source.getPlayerOrThrow(),target);
             source.sendFeedback(() -> Text.literal(moved ? "Участники перемещены к испытанию."

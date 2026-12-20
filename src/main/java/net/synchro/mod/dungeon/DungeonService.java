@@ -56,10 +56,10 @@ public final class DungeonService {
         private boolean deferredEntry;
         private boolean entryCommitted;
         private int pendingTicks;
-        private int pendingWarp=-1;
+        private WarpTarget pendingWarp;
         private ChunkPos sourceTicket;
         private Vec3d oldDummyPosition;
-        public int checkpoint;
+        public DungeonStage checkpoint=DungeonStage.ROOM_ONE;
         public net.synchro.mod.boss.BossEncounter boss;
         Run(DungeonGenerator.Structure structure, ServerPlayerEntity initiator, SessionManager.Session session, LivingEntity partner) {
             this.structure=structure; this.initiator=initiator; this.session=session; this.originalPartner=partner;
@@ -177,9 +177,9 @@ public final class DungeonService {
             run.pendingDummy=false;
             releaseSource(run);
             giveItems(run,dummy);
-            if (run.pendingWarp>=0) {
-                int destination=run.pendingWarp;
-                run.pendingWarp=-1;
+            if (run.pendingWarp!=null) {
+                WarpTarget destination=run.pendingWarp;
+                run.pendingWarp=null;
                 try {
                     warpReady(run,destination);
                     player.sendMessage(Text.literal("Участники перемещены к испытанию."),false);
@@ -197,7 +197,7 @@ public final class DungeonService {
     private static void finishDeferredStart(Run run) {
         ServerWorld world=run.structure.world;
         ServerPlayerEntity player=run.initiator;
-        int target=run.pendingWarp>=0?run.pendingWarp:0;
+        WarpTarget target=run.pendingWarp!=null?run.pendingWarp:WarpTarget.ROOM_ONE;
         if (!player.isAlive() || player.isRemoved() || player.getWorld()!=world) {
             player.sendMessage(Text.literal("Подготовка отменена: игрок недоступен или сменил измерение."),false);
             abortStart(run); return;
@@ -210,7 +210,7 @@ public final class DungeonService {
         if (!roomReady(run.structure,target)) return;
         try {
             LivingEntity partner=run.originalPartner;
-            Vec3d second=target==0?run.structure.point(2.5,1,6.5):target==1?run.structure.point(16.5,1,8.5):run.structure.point(46.5,1,10.5);
+            Vec3d second=target.second(run.structure);
             if (partner==null) {
                 partner=DummyService.createAt(player,second);
                 run.session=SessionManager.find(player.getUuid());
@@ -223,8 +223,8 @@ public final class DungeonService {
             WarpSetup setup=prepareWarp(run,target);
             // Finish block and boss preparation before sending either player a teleport.
             run.structure.applyWarp(setup.plan());
-            run.checkpoint=target;
-            if (target==3) {
+            run.checkpoint=target.checkpoint();
+            if (target==WarpTarget.BOSS) {
                 run.boss=net.synchro.mod.boss.BossEncounter.start(run);
                 if (run.boss==null) throw new IllegalStateException("Не удалось создать босса.");
             }
@@ -241,7 +241,7 @@ public final class DungeonService {
             } else teleport(partner,setup.second());
             world.getChunkManager().updatePosition(player);
             if (partner instanceof ServerPlayerEntity secondPlayer) world.getChunkManager().updatePosition(secondPlayer);
-            run.pendingDummy=false; run.pendingWarp=-1;
+            run.pendingDummy=false; run.pendingWarp=null;
             releaseSource(run);
             giveItems(run,partner);
             player.sendMessage(Text.literal("Участники перемещены к испытанию."),false);
@@ -251,10 +251,9 @@ public final class DungeonService {
             abortStart(run);
         }
     }
-    private static boolean roomReady(DungeonGenerator.Structure s,int target) { return firstUnreadyChunk(s,target)==null; }
-    private static ChunkPos firstUnreadyChunk(DungeonGenerator.Structure s,int target) {
-        int minX=target==0?0:target==1?15:43, maxX=target==0?14:target==1?42:59;
-        int maxZ=target==3?16:10;
+    private static boolean roomReady(DungeonGenerator.Structure s,WarpTarget target) { return firstUnreadyChunk(s,target)==null; }
+    private static ChunkPos firstUnreadyChunk(DungeonGenerator.Structure s,WarpTarget target) {
+        int minX=target.minX(), maxX=target.maxX(), maxZ=target.maxZ();
         for (int x=(s.origin.getX()+minX)>>4; x<=(s.origin.getX()+maxX)>>4; x++)
             for (int z=s.origin.getZ()>>4; z<=(s.origin.getZ()+maxZ)>>4; z++) {
                 ChunkPos chunk=new ChunkPos(x,z);
@@ -336,12 +335,12 @@ public final class DungeonService {
     public static void recover(Run run) {
         CarryService.releaseSession(run.session);
         var s=run.structure;
-        double x=run.checkpoint==0?2.5:run.checkpoint==1?16.5:run.checkpoint==2?38.5:47.5;
-        teleport(run.session.first(),s.point(x,1,run.checkpoint==1?2.5:run.checkpoint==3?5.5:4.5));
-        teleport(run.session.second(),s.point(x,1,run.checkpoint==1?8.5:run.checkpoint==3?11.5:6.5));
-        if (run.checkpoint==3 && run.boss!=null) run.boss.reset();
-        if (run.checkpoint==0) s.resetLever();
-        if (run.checkpoint==1) s.resetPlate();
+        double x=run.checkpoint==DungeonStage.ROOM_ONE?2.5:run.checkpoint==DungeonStage.ROOM_TWO?16.5:run.checkpoint==DungeonStage.ROOM_TWO_COMPLETE?38.5:47.5;
+        teleport(run.session.first(),s.point(x,1,run.checkpoint==DungeonStage.ROOM_TWO?2.5:run.checkpoint==DungeonStage.BOSS?5.5:4.5));
+        teleport(run.session.second(),s.point(x,1,run.checkpoint==DungeonStage.ROOM_TWO?8.5:run.checkpoint==DungeonStage.BOSS?11.5:6.5));
+        if (run.checkpoint==DungeonStage.BOSS && run.boss!=null) run.boss.reset();
+        if (run.checkpoint==DungeonStage.ROOM_ONE) s.resetLever();
+        if (run.checkpoint==DungeonStage.ROOM_TWO) s.resetPlate();
     }
     /** Fabric invokes this before vanilla death/totem handling. */
     public static boolean allowDeath(LivingEntity entity, DamageSource source, float amount) {
@@ -376,26 +375,26 @@ public final class DungeonService {
                     || first.isInLava() || second.isInLava()) { recover(run); continue; }
             var s=run.structure;
             var lever=s.world.getBlockState(s.lever());
-            if (run.checkpoint==0 && lever.isOf(Blocks.LEVER) && lever.get(LeverBlock.POWERED) && s.openFirstDoor()) {
-                run.checkpoint=1; run.session.first().sendMessage(Text.literal("Чекпоинт 1 активирован."),true);
+            if (run.checkpoint==DungeonStage.ROOM_ONE && lever.isOf(Blocks.LEVER) && lever.get(LeverBlock.POWERED) && s.openFirstDoor()) {
+                run.checkpoint=DungeonStage.ROOM_TWO; run.session.first().sendMessage(Text.literal("Чекпоинт 1 активирован."),true);
             }
-            if (run.checkpoint==2) {
+            if (run.checkpoint==DungeonStage.ROOM_TWO_COMPLETE) {
                 s.openArenaDoor();
                 if (insideArena(first,s) && insideArena(second,s) && s.closeArenaDoor()) {
                     run.boss=net.synchro.mod.boss.BossEncounter.start(run);
                     if (run.boss==null) s.openArenaDoor();
-                    else { run.checkpoint=3; run.session.first().sendMessage(Text.literal("Чекпоинт 3: Двуликий!"),true); }
+                    else { run.checkpoint=DungeonStage.BOSS; run.session.first().sendMessage(Text.literal("Чекпоинт 3: Двуликий!"),true); }
                 }
             }
             if (run.boss!=null) run.boss.tick();
             var plate=s.world.getBlockState(s.plate());
             // Require a participant physically on the plate; remote magnet activation cannot skip the puzzle.
-            if (run.checkpoint==1 && plate.isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE)
+            if (run.checkpoint==DungeonStage.ROOM_TWO && plate.isOf(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE)
                     && plate.get(WeightedPressurePlateBlock.POWER)>0
                     && (first.getBoundingBox().intersects(new net.minecraft.util.math.Box(s.plate()).expand(.05))
                         || second.getBoundingBox().intersects(new net.minecraft.util.math.Box(s.plate()).expand(.05)))
                     && s.openBridge()) {
-                run.checkpoint=2; run.session.first().sendMessage(Text.literal("Чекпоинт 2 активирован."),true);
+                run.checkpoint=DungeonStage.ROOM_TWO_COMPLETE; run.session.first().sendMessage(Text.literal("Чекпоинт 2 активирован."),true);
             }
         }
     }
@@ -415,8 +414,8 @@ public final class DungeonService {
         leave(run);
     }
     /** Operator-only command entrypoint; both participants move as one session. */
-    public static boolean warp(ServerPlayerEntity player, int target) {
-        if (target!=0 && target!=1 && target!=3) throw new IllegalArgumentException("Неизвестная комната.");
+    public static boolean warp(ServerPlayerEntity player, WarpTarget target) {
+        if (target==null) throw new IllegalArgumentException("Неизвестная комната.");
         Run run=find(player);
         if (run==null) { start(player,true); run=find(player); }
         if (run==null) throw new IllegalStateException("Не удалось создать испытание.");
@@ -430,7 +429,7 @@ public final class DungeonService {
         return true;
     }
     private record WarpSetup(Vec3d first, Vec3d second, DungeonGenerator.Structure.WarpPlan plan) { }
-    private static WarpSetup prepareWarp(Run run, int target) {
+    private static WarpSetup prepareWarp(Run run, WarpTarget target) {
         LivingEntity a=run.session.first(), b=run.session.second(); var s=run.structure;
         if (!a.isAlive() || !b.isAlive() || a.isRemoved() || b.isRemoved() || a.getWorld()!=s.world || b.getWorld()!=s.world
                 || SessionManager.find(a.getUuid())!=run.session) throw new IllegalStateException("Участники недоступны.");
@@ -444,14 +443,13 @@ public final class DungeonService {
         if (run.boss!=null) {
             ignored.add(run.boss.boss); ignored.add(run.boss.visuals().shield()); ignored.add(run.boss.visuals().core());
         }
-        Vec3d first=target==0?s.point(2.5,1,4.5):target==1?s.point(16.5,1,2.5):s.point(46.5,1,6.5);
-        Vec3d second=target==0?s.point(2.5,1,6.5):target==1?s.point(16.5,1,8.5):s.point(46.5,1,10.5);
+        Vec3d first=target.first(s), second=target.second(s);
         BlockPos floorA=BlockPos.ofFloored(first).down(), floorB=BlockPos.ofFloored(second).down();
         if (!s.world.getBlockState(floorA).isSolidBlock(s.world,floorA) || !s.world.getBlockState(floorB).isSolidBlock(s.world,floorB)
                 || !safeWarpBox(s,a,a.getBoundingBox().offset(first.subtract(a.getPos())),ignored)
                 || !safeWarpBox(s,b,b.getBoundingBox().offset(second.subtract(b.getPos())),ignored))
             throw new IllegalStateException("Точка назначения занята; мир не изменён.");
-        if (target==3) {
+        if (target==WarpTarget.BOSS) {
             var center=s.point(51.5,1,8.5);
             var box=new net.minecraft.util.math.Box(center.x-.7,center.y,center.z-.7,center.x+.7,center.y+2.7,center.z+.7);
             if (!safeWarpBox(s,a,box,ignored)) throw new IllegalStateException("Место босса занято; мир не изменён.");
@@ -460,18 +458,18 @@ public final class DungeonService {
         if (plan==null) throw new IllegalStateException("Механизм изменён или занят; мир не изменён.");
         return new WarpSetup(first,second,plan);
     }
-    private static void warpReady(Run run, int target) {
+    private static void warpReady(Run run, WarpTarget target) {
         WarpSetup setup=prepareWarp(run,target);
         LivingEntity a=run.session.first(), b=run.session.second(); var s=run.structure;
         CarryService.releaseSession(run.session);
         teleport(a,setup.first()); teleport(b,setup.second());
         if (run.boss!=null) { run.boss.close(); run.boss=null; }
         s.applyWarp(setup.plan());
-        run.checkpoint=target;
-        if (target==3) {
+        run.checkpoint=target.checkpoint();
+        if (target==WarpTarget.BOSS) {
             run.boss=net.synchro.mod.boss.BossEncounter.start(run);
             if (run.boss==null) {
-                run.checkpoint=2; s.openArenaDoor();
+                run.checkpoint=DungeonStage.ROOM_TWO_COMPLETE; s.openArenaDoor();
                 throw new IllegalStateException("Босс не появился; участники на арене, проход открыт.");
             }
         }

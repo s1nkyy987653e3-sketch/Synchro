@@ -11,6 +11,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.synchro.mod.dungeon.DungeonGenerator;
 import net.synchro.mod.dungeon.DungeonService;
+import net.synchro.mod.dungeon.DungeonStage;
 import net.synchro.mod.session.SessionManager;
 
 public final class DungeonGameTests implements FabricGameTest {
@@ -176,10 +177,10 @@ public final class DungeonGameTests implements FabricGameTest {
         net.synchro.mod.gadget.MagnetService.onUse(player);
         c.assertTrue(s.world.getBlockState(s.lever()).get(LeverBlock.POWERED), "magnet cannot activate generated caged lever");
         DungeonService.tick(player.getServer());
-        c.assertTrue(run.checkpoint==1 && s.world.getBlockState(s.pos(14,1,5)).isAir(),"first checkpoint failed");
+        c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO && s.world.getBlockState(s.pos(14,1,5)).isAir(),"first checkpoint failed");
         player.setPosition(s.point(30,-4,5));
         DungeonService.tick(player.getServer());
-        c.assertTrue(player.getX()==s.origin.getX()+16.5 && run.checkpoint==1,"checkpoint one recovery failed");
+        c.assertTrue(player.getX()==s.origin.getX()+16.5 && run.checkpoint==DungeonStage.ROOM_TWO,"checkpoint one recovery failed");
         c.assertTrue(SessionManager.find(player.getUuid())==run.session,"session lost during checkpoint one recovery");
         c.runAtTick(60, () -> {
         dummy.setPosition(Vec3d.ofBottomCenter(s.plate()));
@@ -189,14 +190,14 @@ public final class DungeonGameTests implements FabricGameTest {
         player.setPosition(s.point(30.5,0,5.5));
         s.world.setBlockState(s.plate(),s.world.getBlockState(s.plate()).with(WeightedPressurePlateBlock.POWER,1));
         DungeonService.tick(player.getServer());
-        c.assertTrue(run.checkpoint==1 && s.world.getBlockState(s.pos(30,0,5)).isAir()
+        c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO && s.world.getBlockState(s.pos(30,0,5)).isAir()
                 && s.world.getBlockState(s.pos(25,1,5)).isOf(Blocks.GLASS),"bridge trapped an occupant or partly opened");
         player.teleport(s.world,s.origin.getX()+16.5,s.origin.getY()+1,s.origin.getZ()+2.5,0,0);
         s.resetPlate();
         c.assertTrue(DungeonService.find(player)==run && SessionManager.find(player.getUuid())==run.session && dummy.isAlive() && !dummy.isRemoved() && player.isAlive(), "invalid before bridge: run="+(DungeonService.find(player)==run)+" link="+(SessionManager.find(player.getUuid())==run.session)+" dummyAlive="+dummy.isAlive()+" dummyRemoved="+dummy.isRemoved()+" playerAlive="+player.isAlive()+" plate="+s.world.getBlockState(s.plate()));
         c.runAtTick(90, () -> {
         DungeonService.tick(player.getServer());
-        c.assertTrue(run.checkpoint==2 && s.world.getBlockState(s.pos(30,0,5)).isOf(Blocks.STONE_BRICKS),"second checkpoint failed: cp="+run.checkpoint+" plate="+s.world.getBlockState(s.plate())+" dummy="+dummy.getPos()+" door="+s.world.getBlockState(s.pos(25,1,5))+" pit="+s.world.getBlockState(s.pos(30,0,5)));
+        c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO_COMPLETE && s.world.getBlockState(s.pos(30,0,5)).isOf(Blocks.STONE_BRICKS),"second checkpoint failed: cp="+run.checkpoint+" plate="+s.world.getBlockState(s.plate())+" dummy="+dummy.getPos()+" door="+s.world.getBlockState(s.pos(25,1,5))+" pit="+s.world.getBlockState(s.pos(30,0,5)));
         c.assertTrue(!dummy.isInsideWall() && s.world.isSpaceEmpty(dummy,dummy.getBoundingBox()),"plate occupant is inside bridge");
         float hp=dummy.getHealth();
         BlockPos generated=s.pos(3,0,3);
@@ -372,7 +373,7 @@ public final class DungeonGameTests implements FabricGameTest {
             var s=run.structure;
             s.world.setBlockState(s.lever(),s.world.getBlockState(s.lever()).with(LeverBlock.POWERED,true));
             DungeonService.tick(player.getServer());
-            c.assertTrue(run.checkpoint==1,"checkpoint one unavailable");
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO,"checkpoint one unavailable");
             run.session.health().damage(8);
             net.synchro.mod.soul.SoulLinkService.initialize(run.session);
             player.setStackInHand(net.minecraft.util.Hand.OFF_HAND,new net.minecraft.item.ItemStack(net.minecraft.item.Items.TOTEM_OF_UNDYING));
@@ -384,7 +385,7 @@ public final class DungeonGameTests implements FabricGameTest {
             c.assertTrue(SessionManager.find(player.getUuid())==run.session && DungeonService.find(player)==run,"death lost the session");
             c.assertTrue(dummy.getHealth()==dummy.getMaxHealth() && player.getHealth()==player.getMaxHealth()
                     && run.session.health().current()==run.session.health().maximum(),"soft reset did not restore full shared health");
-            c.assertTrue(run.checkpoint==1 && dummy.getX()==s.origin.getX()+16.5 && player.getX()==s.origin.getX()+16.5,"soft reset missed active checkpoint");
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO && dummy.getX()==s.origin.getX()+16.5 && player.getX()==s.origin.getX()+16.5,"soft reset missed active checkpoint");
             c.assertTrue(s.world.getBlockState(s.plate()).get(WeightedPressurePlateBlock.POWER)==0,"unfinished room mechanism not reset");
             c.assertTrue(player.getOffHandStack().isOf(net.minecraft.item.Items.TOTEM_OF_UNDYING),"dungeon reset consumed the totem");
             c.runAtTick(60, () -> {
@@ -512,15 +513,15 @@ public final class DungeonGameTests implements FabricGameTest {
             var s=run.structure;
             s.world.setBlockState(s.lever(),s.world.getBlockState(s.lever()).with(LeverBlock.POWERED,true));
             DungeonService.tick(player.getServer());
-            c.assertTrue(run.checkpoint==1,"lever failed");
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO,"lever failed");
             run.session.second().requestTeleport(s.origin.getX()+26.5,s.origin.getY()-1,s.origin.getZ()+4.5);
             s.world.setBlockState(s.plate(),s.world.getBlockState(s.plate()).with(WeightedPressurePlateBlock.POWER,1));
             DungeonService.tick(player.getServer());
-            c.assertTrue(run.checkpoint==2,"plate failed");
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO_COMPLETE,"plate failed");
             player.teleport(s.world,s.origin.getX()+46.5,s.origin.getY()+1,s.origin.getZ()+7.5,0,0);
             run.session.second().requestTeleport(s.origin.getX()+46.5,s.origin.getY()+1,s.origin.getZ()+10.5);
             DungeonService.tick(player.getServer());
-            c.assertTrue(run.checkpoint==3 && run.boss!=null,"pair did not start arena fight");
+            c.assertTrue(run.checkpoint==DungeonStage.BOSS && run.boss!=null,"pair did not start arena fight");
             c.assertTrue(s.world.getBlockState(s.pos(42,1,5)).isOf(Blocks.IRON_BARS),"arena gate not closed");
             var visuals=run.boss.visuals();
             c.assertTrue(s.world.getEntity(visuals.shield().getUuid())==visuals.shield()
@@ -609,11 +610,11 @@ public final class DungeonGameTests implements FabricGameTest {
             b.teleport(s.world,s.origin.getX()+26.5,s.origin.getY()-1,s.origin.getZ()+4.5,0,0);
             s.world.setBlockState(s.plate(),s.world.getBlockState(s.plate()).with(WeightedPressurePlateBlock.POWER,1));
             DungeonService.tick(a.getServer());
-            c.assertTrue(run.checkpoint==2,"duo did not solve rooms");
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO_COMPLETE,"duo did not solve rooms");
             a.teleport(s.world,s.origin.getX()+48.5,s.origin.getY()+1,s.origin.getZ()+8.5,0,0);
             b.teleport(s.world,s.origin.getX()+46.5,s.origin.getY()+1,s.origin.getZ()+10.5,0,0);
             DungeonService.tick(a.getServer());
-            c.assertTrue(run.checkpoint==3 && run.boss!=null,"duo did not start boss");
+            c.assertTrue(run.checkpoint==DungeonStage.BOSS && run.boss!=null,"duo did not start boss");
             c.assertTrue(!run.boss.boss.damage(s.world.getDamageSources().playerAttack(b),1),"closed shield accepted hit");
         });
         for (int cycle=0;cycle<3;cycle++) {
@@ -669,7 +670,7 @@ public final class DungeonGameTests implements FabricGameTest {
         c.runAtTick(80, () -> {
             c.assertTrue(run!=null && run.session!=null,"dummy not ready");
             var s=run.structure;
-            run.checkpoint=2;
+            run.checkpoint=DungeonStage.ROOM_TWO_COMPLETE;
             player.teleport(s.world,s.origin.getX()+46.5,s.origin.getY()+1,s.origin.getZ()+7.5,0,0);
             run.session.second().requestTeleport(s.origin.getX()+46.5,s.origin.getY()+1,s.origin.getZ()+10.5);
             DungeonService.tick(player.getServer());
@@ -694,38 +695,38 @@ public final class DungeonGameTests implements FabricGameTest {
             var s=run.structure; var dummy=run.session.second();
             var commands=player.getServer().getCommandManager(); var source=player.getCommandSource().withLevel(2).withSilent();
             commands.executeWithPrefix(source,"synchro dungeon warp 2");
-            c.assertTrue(run.checkpoint==1 && player.getX()==s.origin.getX()+16.5 && dummy.getX()==player.getX(),"warp 2 missed the pair or checkpoint");
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO && player.getX()==s.origin.getX()+16.5 && dummy.getX()==player.getX(),"warp 2 missed the pair or checkpoint");
             c.assertTrue(s.world.getBlockState(s.pos(14,1,5)).isAir() && s.world.getBlockState(s.pos(25,1,5)).isOf(Blocks.GLASS)
                     && s.world.getBlockState(s.pos(30,0,5)).isAir(),"warp 2 mechanism state incorrect");
             commands.executeWithPrefix(source,"synchro dungeon warp boss");
-            c.assertTrue(run.checkpoint==3 && run.boss!=null && player.getX()==s.origin.getX()+46.5
+            c.assertTrue(run.checkpoint==DungeonStage.BOSS && run.boss!=null && player.getX()==s.origin.getX()+46.5
                     && dummy.getX()==player.getX(),"warp boss did not start encounter with the pair");
             c.assertTrue(s.world.getBlockState(s.pos(42,1,5)).isOf(Blocks.IRON_BARS)
                     && s.world.getBlockState(s.pos(30,0,5)).isOf(Blocks.STONE_BRICKS),"warp boss mechanisms incorrect");
             var oldBoss=run.boss; var changed=s.pos(30,0,5); var previous=player.getPos();
             s.world.setBlockState(changed,Blocks.DIAMOND_BLOCK.getDefaultState());
             commands.executeWithPrefix(source,"synchro dungeon warp 2");
-            c.assertTrue(run.checkpoint==3 && run.boss==oldBoss && player.getPos().equals(previous)
+            c.assertTrue(run.checkpoint==DungeonStage.BOSS && run.boss==oldBoss && player.getPos().equals(previous)
                     && s.world.getBlockState(changed).isOf(Blocks.DIAMOND_BLOCK),"blocked warp modified the world or session");
             s.world.setBlockState(changed,Blocks.STONE_BRICKS.getDefaultState());
             commands.executeWithPrefix(source,"synchro dungeon warp 2");
-            c.assertTrue(run.checkpoint==1 && run.boss==null && oldBoss.boss.isRemoved()
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO && run.boss==null && oldBoss.boss.isRemoved()
                     && oldBoss.visuals().shield().isRemoved() && s.world.getBlockState(changed).isAir(),"warp 2 failed to reset boss or bridge");
             var obstruction=s.pos(2,1,4);
             s.world.setBlockState(obstruction,Blocks.DIAMOND_BLOCK.getDefaultState());
             commands.executeWithPrefix(source,"synchro dungeon warp 1");
-            c.assertTrue(run.checkpoint==1 && s.world.getBlockState(obstruction).isOf(Blocks.DIAMOND_BLOCK),"warp overwrote occupied destination");
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO && s.world.getBlockState(obstruction).isOf(Blocks.DIAMOND_BLOCK),"warp overwrote occupied destination");
             s.world.setBlockState(obstruction,Blocks.AIR.getDefaultState());
             commands.executeWithPrefix(player.getCommandSource().withLevel(0).withSilent(),"synchro dungeon warp 1");
-            c.assertTrue(run.checkpoint==1,"warp bypassed operator permissions");
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO,"warp bypassed operator permissions");
             commands.executeWithPrefix(source,"synchro dungeon warp 1");
-            c.assertTrue(run.checkpoint==0 && player.getX()==s.origin.getX()+2.5 && dummy.getX()==player.getX()
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_ONE && player.getX()==s.origin.getX()+2.5 && dummy.getX()==player.getX()
                     && s.world.getBlockState(s.pos(14,1,5)).isOf(Blocks.POLISHED_DEEPSLATE)
                     && !s.world.getBlockState(s.lever()).get(LeverBlock.POWERED),"warp 1 did not reset the pair and door");
             player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
             c.assertTrue(net.synchro.mod.carry.CarryService.pickup(player,dummy,net.minecraft.util.Hand.MAIN_HAND),"could not set up carry before warp");
             commands.executeWithPrefix(source,"synchro dungeon warp boss");
-            c.assertTrue(run.checkpoint==3 && run.boss!=null && !dummy.hasVehicle() && !player.hasPassengers()
+            c.assertTrue(run.checkpoint==DungeonStage.BOSS && run.boss!=null && !dummy.hasVehicle() && !player.hasPassengers()
                     && dummy.getX()==player.getX(),"warp did not safely release and move carried dummy");
             DungeonService.leave(player);
             c.complete();
@@ -752,7 +753,7 @@ public final class DungeonGameTests implements FabricGameTest {
         commands.executeWithPrefix(source,"synchro dungeon warp boss");
         c.assertTrue(DungeonService.find(player)==run,"repeated pending warp created a second run");
         c.runAtTick(140, () -> {
-            c.assertTrue(DungeonService.find(player)==run && run.session!=null && run.checkpoint==3 && run.boss!=null,"queued boss warp did not complete");
+            c.assertTrue(DungeonService.find(player)==run && run.session!=null && run.checkpoint==DungeonStage.BOSS && run.boss!=null,"queued boss warp did not complete");
             var dummy=run.session.second(); var s=run.structure;
             c.assertTrue(dummy instanceof net.synchro.mod.entity.SynchroDummyEntity && s.world.getEntity(dummy.getUuid())==dummy
                     && DungeonService.find(dummy)==run && player.getX()==s.origin.getX()+46.5 && dummy.getX()==player.getX(),"new dummy or player not at boss");
@@ -783,7 +784,7 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(run!=null && DungeonService.find(player)==run && SessionManager.find(player.getUuid())==session,"pending request replaced original link or run");
         c.runAtTick(140, () -> {
             var s=run.structure;
-            c.assertTrue(run.checkpoint==1 && run.boss==null && run.session==session && SessionManager.find(player.getUuid())==session,"last queued target was not used");
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO && run.boss==null && run.session==session && SessionManager.find(player.getUuid())==session,"last queued target was not used");
             c.assertTrue(run.session.second()==original && !original.isRemoved() && s.world.getEntity(original.getUuid())==original
                     && player.getX()==s.origin.getX()+16.5 && original.getX()==player.getX(),"existing dummy was duplicated or not moved");
             var volume=new net.minecraft.util.math.Box(s.point(0,-5,0),s.point(DungeonGenerator.LENGTH,DungeonGenerator.HEIGHT+1,DungeonGenerator.WIDTH));
@@ -807,9 +808,9 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(run!=null && run.session==session && DungeonService.find(b)==run
                 && a.getPos().equals(beforeA) && b.getPos().equals(beforeB),"pair moved during preparation");
         c.runAtTick(140, () -> {
-            c.assertTrue(run.checkpoint==1 && a.getX()==run.structure.origin.getX()+16.5 && b.getX()==a.getX(),"existing player pair not warped together");
+            c.assertTrue(run.checkpoint==DungeonStage.ROOM_TWO && a.getX()==run.structure.origin.getX()+16.5 && b.getX()==a.getX(),"existing player pair not warped together");
             commands.executeWithPrefix(source,"synchro dungeon warp boss");
-            c.assertTrue(DungeonService.find(a)==run && run.checkpoint==3 && run.boss!=null,"active pair warp replaced the run or missed boss");
+            c.assertTrue(DungeonService.find(a)==run && run.checkpoint==DungeonStage.BOSS && run.boss!=null,"active pair warp replaced the run or missed boss");
             DungeonService.leave(a);
             c.assertTrue(a.getPos().squaredDistanceTo(beforeA)<.001 && b.getPos().squaredDistanceTo(beforeB)<.001,"player return points not preserved");
             c.complete();
@@ -835,7 +836,7 @@ public final class DungeonGameTests implements FabricGameTest {
         var run=DungeonService.find(player);
         c.assertTrue(run!=null && run.structure.origin.getY()==highY && player.getPos().equals(before),"occupied sites did not trigger safe high fallback");
         c.runAtTick(140, () -> {
-            c.assertTrue(run.session!=null && run.checkpoint==0 && player.getWorld()==world
+            c.assertTrue(run.session!=null && run.checkpoint==DungeonStage.ROOM_ONE && player.getWorld()==world
                     && player.getPos().squaredDistanceTo(run.structure.point(2.5,1,4.5))<.001
                     && run.session.second().getPos().squaredDistanceTo(run.structure.point(2.5,1,6.5))<.001,
                     "fallback warp did not move the pair to room one");
@@ -886,7 +887,7 @@ public final class DungeonGameTests implements FabricGameTest {
         c.assertTrue(run!=null && player.getPos().equals(before) && player.getServerWorld()==world,"player moved during preparation");
         c.runAtTick(140, () -> {
             var s=run.structure; var session=run.session;
-            c.assertTrue(session!=null && DungeonService.find(player)==run && run.checkpoint==target && run.boss==null,"wrong run or checkpoint");
+            c.assertTrue(session!=null && DungeonService.find(player)==run && run.checkpoint==(target==0?DungeonStage.ROOM_ONE:DungeonStage.ROOM_TWO) && run.boss==null,"wrong run or checkpoint");
             var dummy=session.second(); double x=target==0?2.5:16.5;
             c.assertTrue(player.getServerWorld()==world && dummy.getWorld()==world
                     && player.getPos().squaredDistanceTo(s.point(x,1,target==0?4.5:2.5))<.001
@@ -925,7 +926,7 @@ public final class DungeonGameTests implements FabricGameTest {
             c.runAtTick(290, () -> {
                 var dummy=retry.session==null?null:retry.session.second(); var s=retry.structure;
                 double x=target==1?16.5:46.5;
-                c.assertTrue(DungeonService.find(player)==retry && retry.checkpoint==target && (retry.boss!=null)==(target==3)
+                c.assertTrue(DungeonService.find(player)==retry && retry.checkpoint==(target==1?DungeonStage.ROOM_TWO:DungeonStage.BOSS) && (retry.boss!=null)==(target==3)
                         && dummy!=null && dummy.getWorld()==world && player.getServerWorld()==world
                         && player.getX()==s.origin.getX()+x && dummy.getX()==player.getX(),"retry did not reach selected room together");
                 DungeonService.leave(player);
