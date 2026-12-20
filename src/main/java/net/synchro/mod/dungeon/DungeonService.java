@@ -129,7 +129,10 @@ public final class DungeonService {
                 if (!existing.teleport(world,dest.x,dest.y,dest.z,Set.of(),existing.getYaw(),existing.getPitch()))
                     throw new IllegalStateException("Мир отклонил перенос манекена.");
                 existing.setVelocity(Vec3d.ZERO); existing.velocityModified=true; existing.fallDistance=0;
-                ThrowTracking.request(existing);
+                // Spawn packets read the tracker's baseline, not just the entity position.
+                // Reset it before watchers are added, otherwise clients spawn at the old location.
+                if (!net.synchro.mod.tracking.TrackerSync.synchronizeNow(world,existing))
+                    throw new IllegalStateException("Трекер манекена ещё не готов.");
                 // Refresh watcher membership after a long same-world jump, not just coordinates.
                 world.getChunkManager().updatePosition(player);
                 dummy=existing;

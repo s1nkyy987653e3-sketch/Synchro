@@ -6,7 +6,10 @@
   "mixins": [
     "LivingEntityMixin",
     "EntityCarryMixin",
-    "EntityTrackerEntryMixin"
+    "EntityTrackerEntryMixin",
+    "ServerChunkManagerAccessor",
+    "ServerChunkLoadingManagerAccessor",
+    "ServerEntityTrackerAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

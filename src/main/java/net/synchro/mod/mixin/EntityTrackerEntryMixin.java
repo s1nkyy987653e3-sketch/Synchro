@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(EntityTrackerEntry.class)
-public abstract class EntityTrackerEntryMixin {
+public abstract class EntityTrackerEntryMixin implements net.synchro.mod.tracking.TrackerPositionSync {
     @Shadow @Final private Entity entity;
     @Shadow @Final private TrackedPosition trackedPos;
     @Shadow @Final private Consumer<Packet<?>> receiver;
@@ -23,6 +23,10 @@ public abstract class EntityTrackerEntryMixin {
     @Inject(method = "tick", at = @At("HEAD"))
     private void synchro$syncThrownPosition(CallbackInfo ci) {
         if (!ThrowTracking.consume(entity)) return;
+        synchro$syncPositionNow();
+    }
+
+    @Override public void synchro$syncPositionNow() {
         // Set the same baseline on the server as the absolute packet installs on clients.
         // Otherwise the next relative movement packet would be applied to a different origin.
         trackedPos.setPos(entity.getPos());
