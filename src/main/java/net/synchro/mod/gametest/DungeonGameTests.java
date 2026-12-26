@@ -1081,7 +1081,7 @@ public final class DungeonGameTests implements FabricGameTest {
         });
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 800, batchId = "raft_complete")
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 1400, batchId = "raft_complete")
     public void raftMovesPairStopsForBothGadgetsAndResets(TestContext c) {
         var player=c.createMockCreativeServerPlayerInWorld(); var p=c.getAbsolutePos(new BlockPos(2,2,2));
         player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
@@ -1089,13 +1089,25 @@ public final class DungeonGameTests implements FabricGameTest {
         var source=player.getCommandSource().withLevel(2).withSilent();
         commands.executeWithPrefix(source,"synchro dungeon warp 4"); var run=DungeonService.find(player);
         c.assertTrue(run!=null && player.getPos().equals(original),"warp moved player during preparation");
-        int[] phase={0}; var holder=new net.synchro.mod.dungeon.trial.RaftTrial[1]; var partner=new net.minecraft.entity.LivingEntity[1];
+        int[] phase={0}; boolean[] sections=new boolean[4]; var holder=new net.synchro.mod.dungeon.trial.RaftTrial[1]; var partner=new net.minecraft.entity.LivingEntity[1];
         c.runAtEveryTick(() -> {
             var raft=run.raftTrial;
             if (raft==null || run.session==null || run.checkpoint!=DungeonStage.ROOM_FOUR) return;
             var dummy=run.session.second();
+            sections[raft.section()]=true;
+            c.assertTrue(Math.abs(dummy.getX()-player.getX())<.01 && raft.section()>=0 && raft.section()<4,
+                    "pair separated during route");
             if (phase[0]==0 && raft.raftX()==10) {
                 holder[0]=raft; partner[0]=dummy;
+                for (int x=(run.structure.origin.getX()+net.synchro.mod.dungeon.trial.RaftTrial.MIN_X)>>4;
+                     x<=(run.structure.origin.getX()+net.synchro.mod.dungeon.trial.RaftTrial.MAX_X)>>4;x++)
+                    for (int z=(run.structure.origin.getZ()+48+net.synchro.mod.dungeon.trial.RaftTrial.MIN_Z)>>4;
+                         z<=(run.structure.origin.getZ()+48+net.synchro.mod.dungeon.trial.RaftTrial.MAX_Z)>>4;z++) {
+                        var chunk=new net.minecraft.util.math.ChunkPos(x,z);
+                        c.assertTrue(c.getWorld().getChunkManager().isTickingFutureReady(chunk.toLong())
+                                && c.getWorld().shouldTickEntity(new BlockPos(chunk.getStartX(),run.structure.origin.getY(),chunk.getStartZ())),
+                                "route chunk not ticking: "+chunk);
+                    }
                 c.assertTrue(!raft.gateOpen(true) && Math.abs(player.getX()-(run.structure.origin.getX()+11.5))<.01
                         && Math.abs(dummy.getX()-player.getX())<.01,"raft did not transport player and dummy to first gate");
                 player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,Vec3d.ofCenter(raft.pos(12,2,9)));
@@ -1110,13 +1122,14 @@ public final class DungeonGameTests implements FabricGameTest {
                         && raft.gateOpen(false) && !net.synchro.mod.gadget.GrappleService.isActive(player),"grapple did not open second gate");
                 phase[0]=2;
             } else if (phase[0]==2 && raft.complete()) {
-                c.assertTrue(raft.raftX()==31 && run.session.second()==partner[0] && Math.abs(dummy.getX()-player.getX())<.01,
+                c.assertTrue(raft.raftX()==net.synchro.mod.dungeon.trial.RaftTrial.FINISH_X && sections[0] && sections[1] && sections[2] && sections[3] && run.session.second()==partner[0] && Math.abs(dummy.getX()-player.getX())<.01,
                         "raft did not deliver pair to finish");
                 commands.executeWithPrefix(source,"synchro dungeon warp 4"); phase[0]=3;
             } else if (phase[0]==3 && raft.raftX()==4 && !raft.complete()) {
                 c.assertTrue(run.raftTrial==holder[0] && run.session.second()==partner[0] && !raft.gateOpen(true) && !raft.gateOpen(false),
                         "repeat warp duplicated raft or failed to reset gates");
-                var start=raft.pos(4,0,4); var end=raft.pos(31,0,4);
+                var start=raft.pos(4,0,4); var end=raft.pos(net.synchro.mod.dungeon.trial.RaftTrial.FINISH_X,0,4);
+                c.assertTrue(c.getWorld().getBlockState(end).isAir(),"repeat warp left old deck at finish");
                 var changed=raft.pos(1,-5,1);
                 c.getWorld().setBlockState(changed,Blocks.DIAMOND_BLOCK.getDefaultState());
                 DungeonService.leave(player);
@@ -1173,7 +1186,7 @@ public final class DungeonGameTests implements FabricGameTest {
         c.runAtEveryTick(() -> {
             if (run.session==null || run.checkpoint!=DungeonStage.ROOM_ONE) return;
             var dummy=run.session.second(); var before=player.getPos();
-            var occupied=run.structure.origin.add(5,0,53);
+            var occupied=run.structure.origin.add(90,0,53);
             c.getWorld().setBlockState(occupied,Blocks.DIAMOND_BLOCK.getDefaultState());
             commands.executeWithPrefix(source,"synchro dungeon warp 4");
             c.assertTrue(DungeonService.find(player)==run && run.raftTrial==null && run.session.second()==dummy
@@ -1187,7 +1200,7 @@ public final class DungeonGameTests implements FabricGameTest {
 
     private static String raftChunkStatus(DungeonService.Run run) {
         var w=run.structure.world; var origin=run.structure.origin; var text=new StringBuilder();
-        for (int x=origin.getX()>>4;x<=(origin.getX()+38)>>4;x++)
+        for (int x=origin.getX()>>4;x<=(origin.getX()+net.synchro.mod.dungeon.trial.RaftTrial.MAX_X)>>4;x++)
             for (int z=(origin.getZ()+48)>>4;z<=(origin.getZ()+60)>>4;z++) {
                 var pos=new net.minecraft.util.math.ChunkPos(x,z);
                 text.append(pos).append(':').append(w.getChunkManager().isTickingFutureReady(pos.toLong()))

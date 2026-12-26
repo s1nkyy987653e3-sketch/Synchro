@@ -35,6 +35,10 @@ import net.synchro.mod.mixin.SimulationDistanceAccessor;
 /** Owned, server-controlled block raft in an isolated test chamber. */
 public final class RaftTrial {
     private static final ChunkTicketType<Long> TICKET=ChunkTicketType.create("synchro_raft_trial",Comparator.<Long>naturalOrder());
+    // Room-local geometry shared with warp readiness and the route tests.
+    public static final int MIN_X=-1, MAX_X=103, MIN_Z=-1, MAX_Z=13;
+    public static final int FINISH_X=95;
+    private static final int[] SECTION_STARTS={4,28,52,76};
     private static final BlockState DECK=Blocks.SPRUCE_PLANKS.getDefaultState();
     private static final BlockState GATE=Blocks.IRON_BARS.getDefaultState();
     private final DungeonService.Run run;
@@ -50,6 +54,11 @@ public final class RaftTrial {
     public BlockPos pos(int x,int y,int z) { return origin.add(x,y,z); }
     public Vec3d point(double x,double y,double z) { return Vec3d.of(origin).add(x,y,z); }
     public int raftX() { return raftX; }
+    public int section() {
+        int section=0;
+        for (int i=1;i<SECTION_STARTS.length;i++) if (raftX>=SECTION_STARTS[i]) section=i;
+        return section;
+    }
     public String waiting() { return waiting; }
     public boolean complete() { return complete; }
     public boolean gateOpen(boolean magnet) { return magnet?firstGate:secondGate; }
@@ -73,33 +82,33 @@ public final class RaftTrial {
     public static RaftTrial create(DungeonService.Run run) {
         RaftTrial r=new RaftTrial(run);
         if (r.origin.getY()-5<r.world.getBottomY() || r.origin.getY()+8>=r.world.getTopY()
-                || !r.world.getWorldBorder().contains(r.pos(-1,0,-1)) || !r.world.getWorldBorder().contains(r.pos(39,0,13)))
+                || !r.world.getWorldBorder().contains(r.pos(MIN_X,0,MIN_Z)) || !r.world.getWorldBorder().contains(r.pos(MAX_X,0,MAX_Z)))
             throw new IllegalStateException("Маршрут плота выходит за границы мира.");
-        for (int x=r.pos(-1,0,0).getX()>>4;x<=r.pos(39,0,0).getX()>>4;x++)
-            for (int z=r.pos(0,0,-1).getZ()>>4;z<=r.pos(0,0,13).getZ()>>4;z++) r.world.getChunk(x,z);
-        Box volume=new Box(Vec3d.of(r.pos(-1,-5,-1)),Vec3d.of(r.pos(40,9,14)));
+        for (int x=r.pos(MIN_X,0,0).getX()>>4;x<=r.pos(MAX_X,0,0).getX()>>4;x++)
+            for (int z=r.pos(0,0,MIN_Z).getZ()>>4;z<=r.pos(0,0,MAX_Z).getZ()>>4;z++) r.world.getChunk(x,z);
+        Box volume=new Box(Vec3d.of(r.pos(MIN_X,-5,MIN_Z)),Vec3d.of(r.pos(MAX_X+1,9,MAX_Z+1)));
         if (!r.world.getOtherEntities(null,volume).isEmpty()) throw new IllegalStateException("Маршрут плота занят существами.");
-        for (int x=-1;x<=39;x++) for (int z=-1;z<=13;z++) for (int y=-5;y<=8;y++) {
+        for (int x=MIN_X;x<=MAX_X;x++) for (int z=MIN_Z;z<=MAX_Z;z++) for (int y=-5;y<=8;y++) {
             BlockPos p=r.pos(x,y,z);
             if (!r.world.getBlockState(p).isAir() || !r.world.getFluidState(p).isEmpty() || r.world.getBlockEntity(p)!=null)
-                throw new IllegalStateException("Маршрут плота занят: "+p);
+                throw new IllegalStateException("Маршрут плота занят: "+p+" блок="+r.world.getBlockState(p)+" жидкость="+r.world.getFluidState(p)+" blockEntity="+(r.world.getBlockEntity(p)!=null));
         }
         if (!r.world.getOtherEntities(null,volume).isEmpty()) throw new IllegalStateException("Маршрут плота занят существами.");
         try {
-            for (int x=0;x<=38;x++) for (int z=0;z<=12;z++) {
+            for (int x=0;x<=102;x++) for (int z=0;z<=12;z++) {
                 r.place(x,-5,z,Blocks.BLACK_CONCRETE.getDefaultState());
-                if (x==0 || x==38 || z==0 || z==12)
+                if (x==0 || x==102 || z==0 || z==12)
                     for (int y=-4;y<=7;y++) r.place(x,y,z,Blocks.POLISHED_DEEPSLATE.getDefaultState());
-                if (x>=35 && x<=37 && z>=3 && z<=8) r.place(x,0,z,Blocks.STONE_BRICKS.getDefaultState());
+                if (x>=99 && x<=101 && z>=3 && z<=8) r.place(x,0,z,Blocks.STONE_BRICKS.getDefaultState());
                 if (x>=1 && x<=3 && z>=3 && z<=8) r.place(x,0,z,Blocks.STONE_BRICKS.getDefaultState());
             }
-            for (int x=2;x<=38;x+=6) for (int z:new int[]{1,11}) r.place(x,7,z,Blocks.GLOWSTONE.getDefaultState());
+            for (int x=2;x<=102;x+=6) for (int z:new int[]{1,11}) r.place(x,7,z,Blocks.GLOWSTONE.getDefaultState());
             r.place(12,2,9,Blocks.IRON_BLOCK.getDefaultState());
             r.place(22,3,9,Blocks.GOLD_BLOCK.getDefaultState());
             for (int gx:new int[]{14,24}) for (int y=1;y<=3;y++) for (int z=4;z<=7;z++) r.place(gx,y,z,GATE);
             for (int x=4;x<8;x++) for (int z=4;z<=7;z++) r.place(x,0,z,DECK);
-            for (int x=r.origin.getX()>>4;x<=r.pos(38,0,0).getX()>>4;x++)
-                for (int z=r.origin.getZ()>>4;z<=r.pos(0,0,12).getZ()>>4;z++) {
+            for (int x=r.pos(MIN_X,0,0).getX()>>4;x<=r.pos(MAX_X,0,0).getX()>>4;x++)
+                for (int z=r.pos(0,0,MIN_Z).getZ()>>4;z<=r.pos(0,0,MAX_Z).getZ()>>4;z++) {
                     ChunkPos chunk=new ChunkPos(x,z); r.tickets.add(chunk);
                     r.world.getChunkManager().addTicket(TICKET,chunk,2,r.origin.asLong());
                     r.simulation().synchro$add(TICKET,chunk,31,r.origin.asLong());
@@ -175,10 +184,13 @@ public final class RaftTrial {
         for (int z=4;z<=7;z++) place(raftX+4,0,z,DECK);
         shift(run.session.first()); shift(run.session.second());
         for (int z=4;z<=7;z++) put(pos(raftX,0,z),Blocks.AIR.getDefaultState());
+        int previousSection=section();
         raftX++; lastMove=world.getTime(); waiting="moving";
+        if (section()!=previousSection)
+            run.initiator.sendMessage(Text.literal("Маршрут плота: участок "+(section()+1)+" из "+SECTION_STARTS.length),true);
         if (raftX==10) run.initiator.sendMessage(Text.literal("Плот остановлен: наведите магнит на железный блок справа."),true);
         if (raftX==20) run.initiator.sendMessage(Text.literal("Плот остановлен: наведите крюк на золотой блок справа."),true);
-        if (raftX==31) {
+        if (raftX==FINISH_X) {
             complete=true; active=false;
             run.initiator.sendMessage(Text.literal("Плот прибыл! Испытание пройдено; выходите из данжа или используйте warp."),false);
         }
