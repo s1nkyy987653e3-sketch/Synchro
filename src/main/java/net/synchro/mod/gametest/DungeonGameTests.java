@@ -1182,6 +1182,40 @@ public final class DungeonGameTests implements FabricGameTest {
             }
         });
     }
+    @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 1000, batchId = "raft_wind_hit")
+    public void raftWindWarnsAndPushesPlayerButNotPassiveDummy(TestContext c) {
+        var player=c.createMockCreativeServerPlayerInWorld(); var p=c.getAbsolutePos(new BlockPos(2,2,2));
+        player.refreshPositionAndAngles(p.getX()+.5,p.getY(),p.getZ()+.5,0,0);
+        player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource().withLevel(2).withSilent(),"synchro dungeon warp 4");
+        var run=DungeonService.find(player); int[] phase={0}, warningTicks={0};
+        c.runAtEveryTick(() -> {
+            var raft=run.raftTrial;
+            if (raft==null || run.session==null || run.checkpoint!=DungeonStage.ROOM_FOUR) return;
+            var dummy=run.session.second();
+            if (phase[0]==0 && raft.raftX()==10) {
+                player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,Vec3d.ofCenter(raft.pos(12,2,9)));
+                net.synchro.mod.gadget.MagnetService.onUse(player);
+                c.assertTrue(raft.gateOpen(true),"magnet failed"); phase[0]=1;
+            } else if (phase[0]==1 && raft.raftX()==20) {
+                player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,Vec3d.ofCenter(raft.pos(22,3,9)));
+                player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,new net.minecraft.item.ItemStack(net.synchro.mod.item.SynchroItems.GRAPPLE));
+                c.assertTrue(net.synchro.mod.gadget.GrappleService.toggle(player,net.minecraft.util.Hand.MAIN_HAND),"grapple failed"); phase[0]=2;
+            } else if (phase[0]==2 && raft.windLane()>=0) {
+                warningTicks[0]++;
+                c.assertTrue(raft.windImpacts()==0 && raft.windHits()==0,"wind hit before warning ended");
+            } else if (phase[0]==2 && raft.windImpacts()==1) {
+                c.assertTrue(warningTicks[0]>=39 && raft.windHits()==1 && Math.abs(player.getVelocity().z)>=.4
+                        && Math.abs(dummy.getZ()-(run.structure.origin.getZ()+55.5))<.01,
+                        "wind did not warn and push only active player");
+                DungeonService.recover(run);
+                c.assertTrue(raft.windLane()==-1 && raft.windImpacts()==0 && raft.windHits()==0 && raft.raftX()==4
+                        && dummy.getPos().squaredDistanceTo(run.checkpoint.recoverySecond(run.structure))<.001,
+                        "wind or pair not reset after recovery");
+                phase[0]=3; DungeonService.leave(player); c.complete();
+            }
+        });
+    }
+
     @GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 400, batchId = "raft_occupied")
     public void occupiedRaftAreaLeavesWorldAndSessionUnchanged(TestContext c) {
         var player=c.createMockCreativeServerPlayerInWorld(); var p=c.getAbsolutePos(new BlockPos(2,2,2));
