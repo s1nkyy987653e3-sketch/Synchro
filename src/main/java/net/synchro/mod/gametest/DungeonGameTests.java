@@ -1095,6 +1095,10 @@ public final class DungeonGameTests implements FabricGameTest {
             if (raft==null || run.session==null || run.checkpoint!=DungeonStage.ROOM_FOUR) return;
             var dummy=run.session.second();
             sections[raft.section()]=true;
+            if (raft.windLane()>=0) {
+                int safeLane=raft.windLane()<6?8:3;
+                player.teleport(c.getWorld(),player.getX(),player.getY(),run.structure.origin.getZ()+48+safeLane+.5,player.getYaw(),player.getPitch());
+            }
             c.assertTrue(Math.abs(dummy.getX()-player.getX())<.01 && raft.section()>=0 && raft.section()<4,
                     "pair separated during route");
             if (phase[0]==0 && raft.raftX()==10) {
@@ -1122,11 +1126,12 @@ public final class DungeonGameTests implements FabricGameTest {
                         && raft.gateOpen(false) && !net.synchro.mod.gadget.GrappleService.isActive(player),"grapple did not open second gate");
                 phase[0]=2;
             } else if (phase[0]==2 && raft.complete()) {
-                c.assertTrue(raft.raftX()==net.synchro.mod.dungeon.trial.RaftTrial.FINISH_X && sections[0] && sections[1] && sections[2] && sections[3] && run.session.second()==partner[0] && Math.abs(dummy.getX()-player.getX())<.01,
+                c.assertTrue(raft.raftX()==net.synchro.mod.dungeon.trial.RaftTrial.FINISH_X && sections[0] && sections[1] && sections[2] && sections[3] && raft.windImpacts()==3 && raft.windHits()==0 && run.session.second()==partner[0] && Math.abs(dummy.getX()-player.getX())<.01,
                         "raft did not deliver pair to finish");
                 commands.executeWithPrefix(source,"synchro dungeon warp 4"); phase[0]=3;
             } else if (phase[0]==3 && raft.raftX()==4 && !raft.complete()) {
-                c.assertTrue(run.raftTrial==holder[0] && run.session.second()==partner[0] && !raft.gateOpen(true) && !raft.gateOpen(false),
+                c.assertTrue(run.raftTrial==holder[0] && run.session.second()==partner[0] && !raft.gateOpen(true) && !raft.gateOpen(false)
+                        && raft.windLane()==-1 && raft.windImpacts()==0 && raft.windHits()==0,
                         "repeat warp duplicated raft or failed to reset gates");
                 var start=raft.pos(4,0,4); var end=raft.pos(net.synchro.mod.dungeon.trial.RaftTrial.FINISH_X,0,4);
                 c.assertTrue(c.getWorld().getBlockState(end).isAir(),"repeat warp left old deck at finish");

@@ -10,6 +10,8 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ChunkTicketType;
 import net.minecraft.server.world.ServerWorld;
@@ -49,6 +51,8 @@ public final class RaftTrial {
     private int raftX=4;
     private boolean active,firstGate,secondGate,complete;
     private long lastMove;
+    private int windMask, windLane=-1, windImpacts, windHits;
+    private long windDeadline;
     private String waiting="not started";
     private RaftTrial(DungeonService.Run run) { this.run=run; world=run.structure.world; origin=run.structure.origin.add(0,0,48); }
     public BlockPos pos(int x,int y,int z) { return origin.add(x,y,z); }
@@ -59,6 +63,9 @@ public final class RaftTrial {
         for (int i=1;i<SECTION_STARTS.length;i++) if (raftX>=SECTION_STARTS[i]) section=i;
         return section;
     }
+    public int windLane() { return windLane; }
+    public int windImpacts() { return windImpacts; }
+    public int windHits() { return windHits; }
     public String waiting() { return waiting; }
     public boolean complete() { return complete; }
     public boolean gateOpen(boolean magnet) { return magnet?firstGate:secondGate; }
@@ -99,14 +106,14 @@ public final class RaftTrial {
                 r.place(x,-5,z,Blocks.BLACK_CONCRETE.getDefaultState());
                 if (x==0 || x==102 || z==0 || z==12)
                     for (int y=-4;y<=7;y++) r.place(x,y,z,Blocks.POLISHED_DEEPSLATE.getDefaultState());
-                if (x>=99 && x<=101 && z>=3 && z<=8) r.place(x,0,z,Blocks.STONE_BRICKS.getDefaultState());
-                if (x>=1 && x<=3 && z>=3 && z<=8) r.place(x,0,z,Blocks.STONE_BRICKS.getDefaultState());
+                if (x>=99 && x<=101 && z>=2 && z<=9) r.place(x,0,z,Blocks.STONE_BRICKS.getDefaultState());
+                if (x>=1 && x<=3 && z>=2 && z<=9) r.place(x,0,z,Blocks.STONE_BRICKS.getDefaultState());
             }
             for (int x=2;x<=102;x+=6) for (int z:new int[]{1,11}) r.place(x,7,z,Blocks.GLOWSTONE.getDefaultState());
             r.place(12,2,9,Blocks.IRON_BLOCK.getDefaultState());
             r.place(22,3,9,Blocks.GOLD_BLOCK.getDefaultState());
             for (int gx:new int[]{14,24}) for (int y=1;y<=3;y++) for (int z=4;z<=7;z++) r.place(gx,y,z,GATE);
-            for (int x=4;x<8;x++) for (int z=4;z<=7;z++) r.place(x,0,z,DECK);
+            for (int x=4;x<8;x++) for (int z=2;z<=9;z++) r.place(x,0,z,DECK);
             for (int x=r.pos(MIN_X,0,0).getX()>>4;x<=r.pos(MAX_X,0,0).getX()>>4;x++)
                 for (int z=r.pos(0,0,MIN_Z).getZ()>>4;z<=r.pos(0,0,MAX_Z).getZ()>>4;z++) {
                     ChunkPos chunk=new ChunkPos(x,z); r.tickets.add(chunk);
@@ -121,7 +128,7 @@ public final class RaftTrial {
     }
     /** Validate all restoration positions before altering the raft or barriers. */
     public void reset() {
-        for (int x=4;x<8;x++) for (int z=4;z<=7;z++) {
+        for (int x=4;x<8;x++) for (int z=2;z<=9;z++) {
             BlockPos p=pos(x,0,z);
             if (!world.getBlockState(p).isAir() && !owned(p,DECK)) throw new IllegalStateException("Старт плота занят: "+p);
         }
@@ -131,15 +138,16 @@ public final class RaftTrial {
             if (world.getBlockState(p).isAir() && !world.getOtherEntities(null,new Box(p).contract(1e-7)).isEmpty())
                 throw new IllegalStateException("Препятствие занято существом: "+p);
         }
-        for (int x=raftX;x<raftX+4;x++) for (int z=4;z<=7;z++) {
+        for (int x=raftX;x<raftX+4;x++) for (int z=2;z<=9;z++) {
             BlockPos p=pos(x,0,z);
             if (owned(p,DECK)) put(p,Blocks.AIR.getDefaultState());
         }
         for (int gx:new int[]{14,24}) for (int y=1;y<=3;y++) for (int z=4;z<=7;z++) {
             BlockPos p=pos(gx,y,z); if (world.getBlockState(p).isAir()) put(p,GATE);
         }
-        for (int x=4;x<8;x++) for (int z=4;z<=7;z++) place(x,0,z,DECK);
+        for (int x=4;x<8;x++) for (int z=2;z<=9;z++) place(x,0,z,DECK);
         raftX=4; firstGate=false; secondGate=false; complete=false; active=true; lastMove=world.getTime();
+        windMask=0; windLane=-1; windImpacts=0; windHits=0; windDeadline=0;
         run.initiator.sendMessage(Text.literal("Плот: держитесь вдвоём на палубе. У первой решётки наведите магнит на железо, у второй крюк на золото."),false);
     }
     public void stop() { active=false; }
@@ -150,7 +158,7 @@ public final class RaftTrial {
         }
         Vec3d p=e.getPos();
         return e.getWorld()==world && p.x>=origin.getX()+raftX && p.x<origin.getX()+raftX+4
-                && p.z>=origin.getZ()+4 && p.z<origin.getZ()+8
+                && p.z>=origin.getZ()+2 && p.z<origin.getZ()+10
                 && p.y>=origin.getY()+.85 && p.y<=origin.getY()+3.5;
     }
     private void shift(LivingEntity e) {
@@ -165,15 +173,49 @@ public final class RaftTrial {
         } else { e.requestTeleport(p.x,p.y,p.z); ThrowTracking.request(e); }
         e.fallDistance=0;
     }
+    /** Wind is aimed at the active player's lane, never at a passive dummy. */
+    private void tickWind() {
+        long now=world.getTime();
+        if (windLane<0) {
+            int index=raftX>=78?2:raftX>=55?1:raftX>=32?0:-1;
+            if (index>=0 && (windMask & (1<<index))==0 && aboard(run.initiator)) {
+                windMask|=1<<index;
+                windLane=Math.max(2,Math.min(9,net.minecraft.util.math.MathHelper.floor(run.initiator.getZ()-origin.getZ())));
+                windDeadline=now+40;
+                world.playSound(null,run.initiator.getBlockPos(),SoundEvents.ENTITY_IRON_GOLEM_DAMAGE,SoundCategory.BLOCKS,1f,.7f);
+                run.initiator.sendMessage(Text.literal("Порыв через две секунды! Уйдите с отмеченной полосы."),true);
+            }
+        }
+        if (windLane<0) return;
+        double x=origin.getX()+raftX+2, y=origin.getY()+1.1, z=origin.getZ()+windLane+.5;
+        if (now<windDeadline) {
+            if (now%4==0) world.spawnParticles(ParticleTypes.FLAME,x,y,z,8,1.7,.05,.25,0);
+            return;
+        }
+        world.playSound(null,BlockPos.ofFloored(x,y,z),SoundEvents.ENTITY_IRON_GOLEM_DAMAGE,SoundCategory.BLOCKS,1f,1.4f);
+        world.spawnParticles(ParticleTypes.CLOUD,x,y+1,z,20,1.7,.6,.25,.02);
+        for (LivingEntity participant:new LivingEntity[]{run.session.first(),run.session.second()}) {
+            if (!(participant instanceof ServerPlayerEntity player) || !aboard(player)) continue;
+            if (player.getBoundingBox().maxZ<=origin.getZ()+windLane || player.getBoundingBox().minZ>=origin.getZ()+windLane+1) continue;
+            double direction=windLane<6?-1:1;
+            player.setVelocity(player.getVelocity().add(0,.12,direction*.45));
+            player.velocityModified=true;
+            player.networkHandler.sendPacket(new EntityVelocityUpdateS2CPacket(player));
+            windHits++;
+        }
+        windImpacts++; windLane=-1;
+    }
     public void tick() {
-        if (!active || complete || world.getTime()-lastMove<6) return;
+        if (!active || complete) return;
+        tickWind();
+        if (world.getTime()-lastMove<6) return;
         if (raftX==10 && !firstGate || raftX==20 && !secondGate) return;
         if (!aboard(run.session.first()) || !aboard(run.session.second())) {
             waiting="participants not aboard: "+run.session.first().getPos()+" / "+run.session.second().getPos(); return;
         }
-        for (int x=raftX;x<raftX+4;x++) for (int z=4;z<=7;z++)
+        for (int x=raftX;x<raftX+4;x++) for (int z=2;z<=9;z++)
             if (!owned(pos(x,0,z),DECK)) throw new IllegalStateException("Палуба изменена: "+pos(x,0,z));
-        for (int z=4;z<=7;z++) {
+        for (int z=2;z<=9;z++) {
             BlockPos p=pos(raftX+4,0,z);
             if (!world.getBlockState(p).isAir() || !world.getOtherEntities(null,new Box(p).stretch(0,3,0),e -> e!=run.session.first() && e!=run.session.second()).isEmpty()) {
                 waiting="leading edge blocked at "+p+": "+world.getBlockState(p); return;
@@ -181,9 +223,9 @@ public final class RaftTrial {
         }
         for (LivingEntity e:new LivingEntity[]{run.session.first(),run.session.second()})
             if (!world.isSpaceEmpty(e,e.getBoundingBox().offset(1,0,0))) { waiting="participant collision: "+e.getPos(); return; }
-        for (int z=4;z<=7;z++) place(raftX+4,0,z,DECK);
+        for (int z=2;z<=9;z++) place(raftX+4,0,z,DECK);
         shift(run.session.first()); shift(run.session.second());
-        for (int z=4;z<=7;z++) put(pos(raftX,0,z),Blocks.AIR.getDefaultState());
+        for (int z=2;z<=9;z++) put(pos(raftX,0,z),Blocks.AIR.getDefaultState());
         int previousSection=section();
         raftX++; lastMove=world.getTime(); waiting="moving";
         if (section()!=previousSection)
